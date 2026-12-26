@@ -20,6 +20,23 @@ Each frame is 6–20 bytes: version 1, opcode, request ID (nonzero unsigned 32-b
 | 19 FLASH | watch → phone | One byte: 0 off, 1 on for still photos. |
 | 20 VIDEO_START | watch → phone | Empty. Requires visible preview, camera grant and separate opt-in on the phone. Silent recording, up to 60 seconds. |
 | 21 VIDEO_STOP | watch → phone | Empty. Finalize recording and save to Photos. |
+| 22 BOOK_START | phone → watch | Whole address book: CRC-32 u32, byte count u32 (at most 512 KiB). Needs trust and the contacts grant. RESULT completed = the watch already has this book; unavailable = send the data. |
+| 23 BOOK_DATA | phone → watch | BOOK_START ID. Sequence u16 from 0, then the next bytes. Over 20 bytes: up to 512, bounded by the link. Content: `name` NUL `number` LF for each number, UTF-8, at most 5000. The phone sends up to the next multiple of 16 pieces and waits for BOOK_NEXT. Extra bytes or a wrong checksum rejects the transfer (RESULT failed) and keeps the previous book. Other frames may go in between. |
+| 25 BOOK_NEXT | watch → phone | BOOK_START ID, sequence u16 of the next piece wanted. Sent at each multiple of 16 and once when a piece is missing: Android drops notifications that arrive in a flood. |
+| 26 TEMPERATURE | watch → phone | HELLO ID, i16 tenths of a degree Celsius from the watch's battery sensor (-40 to 100). Needs no trust. Sent on connection and after a change of one degree. It is not body temperature. |
+| 24 ROUTE | phone → watch | Mode u8 (0 drive, 1 walk, 2 bicycle), latitude i32, longitude i32 in 1e-7 degrees. Needs trust. The watch shows an alert that opens Google Maps. RESULT unavailable = no Google Maps. |
+| 27 INFO_ASK | watch → phone | HELLO ID, kind u8: 1 weather, 2 calendar. |
+| 28 WEATHER | phone → watch | HELLO ID, status u8 (0 ready, 1 not set, 2 not allowed, 3 failed). When ready: flags u8 (1 day, 2 °F), epoch u32 s, temperature i16 tenths °C, code u8 (WMO), elevation i16 m, ground pressure u16 tenths hPa, hour count u8 and hours (hour u8, °C i8, code u8, rain u8), day count u8 and days (weekday u8, high i8, low i8, code u8, rain u8), place UTF-8 up to 40 bytes. Needs no trust. Up to 512 bytes. |
+| 29 AGENDA | phone → watch | HELLO ID, status as above, count u8, items (kind u8, start u32 s, title length u8, title up to 40 bytes). Needs trust. Up to 512 bytes. |
+| 30 ALTITUDE | watch → phone | HELLO ID, i16 metres, from the watch's barometer and the elevation and pressure of WEATHER. |
+| 31 PHOTO_ASK | watch → phone | HELLO ID, u32 key: CRC-32 of `name` NUL `number`. |
+| 32 PHOTO | phone → watch | HELLO ID, key u32, piece u8, count u8 (0 = no photo, 16 at most), bytes. Needs trust. Up to 512 bytes. |
+| 33 GUIDE | phone → watch | HELLO ID, flags u8 (1 arrived, 2 rerouting, 4 miles, 8 the turn is near, 16 turn now), turn u8 (0 straight, 1 slight left, 2 left, 3 sharp left, 4 U-turn, 5 slight right, 6 right, 7 sharp right, 8 arrive), metres to the turn u32, metres left u32, seconds left u32, heading u16 degrees, map square key u32 (0 = none), its middle from here (east i16, north i16) and side u16 in metres, the direction its upper side looks u16 degrees, speed u8 in m/s, point count u8 (80 at most, the real corners of the path), points ahead (east i16, north i16, metres from here), instruction UTF-8 up to 80 bytes. Needs trust. Only the newest one waits to be sent. Up to 512 bytes. |
+| 34 GUIDE_END | either | HELLO ID, empty. From the watch it asks the phone to stop; from the phone the trip is over. |
+| 35 GUIDE_VIEW | watch → phone | HELLO ID, u8: 0 the route is not on the screen, 1 to 4 it is, at that level of map (1 usual, 2 three times wider, 3 ten times wider, 4 very close). Then, optional: u8 1 for satellite, and where the wrist moved the map (east i16, north i16, metres from here). While it is, the phone sends GUIDE each second. While it is not, only when the turn changes, gets near (12 s away, 200 m at least, or 40 m on foot) or is now (6 s away, 50 m at least, or 15 m on foot), and otherwise every 30 s, or 5 s near a turn. |
+| 36 MAP_ASK | watch → phone | HELLO ID, key u32 of the square named in GUIDE. Only while the route is on the screen. |
+| 37 MAP_TILE | phone → watch | Same layout as PHOTO: a JPEG of the streets, 440 x 440, up to 48 pieces, light or dark by the iPhone's hour, turned as GUIDE says. Squares of a route have consecutive keys: the watch asks for the next one early. Count 0: not drawn yet. Needs trust. |
+| 38 CHARGE | watch → phone | HELLO ID, state u8 (0 off the charger, 1 charging, 2 full), minutes to 100 % u16 (0xFFFF unknown). Sent when it changes by 3 minutes. Needs no trust. |
 | 126 RESYNC | phone → watch | empty, ID 1. A restored iPhone peripheral requests a fresh HELLO. Drop old grants, commands and contacts before starting over. |
 
 Clear transfers and contacts on disconnect, revoke or new session. Only selected contacts, in memory; no inferred caller identity. No health grants required. Synthetic fixture: capture after 3 seconds, burst of 3, ID 0x12345678 = `01 04 78 56 34 12 03 03`; success = `01 03 78 56 34 12 00`.
@@ -29,6 +46,14 @@ Clear transfers and contacts on disconnect, revoke or new session. Only selected
 The original STATE mask remains unchanged. A trusted, camera-ready session enables additional controls only after CAMERA_STATE with the matching HELLO ID. Legacy watches can ignore the new frames. Example: a video-enabled rear camera with flash available, 5× maximum and 2× selected, HELLO ID 1: `01 10 01 00 00 00 05 05 02`. Countdown ticks and camera state are replaceable during backpressure.
 
 Recording status comes from the iPhone. The VIDEO_START result is deferred until the clip finishes. A watch VIDEO_STOP has its own result for the same save. Neither command may report completed before Photos confirms the save. The watch allows 90 seconds for START and the usual 20 seconds for STOP. A timeout leaves the outcome unknown. No audio is captured. Losing the visible session cancels unsubmitted work. A save already submitted to Photos can finish after closing.
+
+### Whole address book
+
+Off until the user turns on Share all contacts, and off again for a newly trusted watch. The watch keeps it in memory only, across lost links, and drops it on CLEAR, on losing trust or the grant, and when the app stops.
+
+### Message replies (B3)
+
+A reply to a Messages or WhatsApp alert is written to B3 as `SOH app SOH sender SOH text`, at most 512 bytes, with app `sms`, `wa` or `wb`. The leading SOH tells it from a call's `name|reply`. iOS lets no app send a message by itself: the iPhone opens the chat with the text written, at once in the foreground or after a tap on a generic alert. The recipient is filled in only when Contacts gives exactly one number for that sender.
 
 ### Selecting a watch
 

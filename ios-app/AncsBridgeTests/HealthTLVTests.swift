@@ -473,6 +473,32 @@ final class HealthTLVTests: XCTestCase {
         XCTAssertEqual(assembler.feed(chunkIndex: 0, isFinal: true, entries: [c]), .complete([c]))
     }
 
+    func testAppListAssemblyIsBounded() {
+        let app = RemoteAppInfo(packageName: "com.a", label: "A")
+        var assembler = AppListAssembler()
+        for index in UInt8.min..<UInt8.max {
+            XCTAssertEqual(assembler.feed(chunkIndex: index, isFinal: false, entries: [app]), .accumulated)
+        }
+        XCTAssertEqual(assembler.feed(chunkIndex: .max, isFinal: false, entries: [app]), .reset, "index must not wrap")
+        XCTAssertTrue(assembler.entries.isEmpty)
+
+        let many = Array(repeating: app, count: 1_001)
+        XCTAssertEqual(assembler.feed(chunkIndex: 0, isFinal: true, entries: many), .reset)
+        XCTAssertEqual(assembler.feed(chunkIndex: 0, isFinal: true, entries: [app]), .complete([app]))
+    }
+
+    /// Counts and lengths that do not fit their wire field are refused instead of trapping.
+    func testOversizedControlMessagesEncodeToNothing() {
+        let trigger = RemoteTrigger(index: 0, kind: 0, payload: "com.x")
+        XCTAssertTrue(HealthControlCodec.encode(.triggerList(triggers: Array(repeating: trigger, count: 256))).isEmpty)
+        XCTAssertFalse(HealthControlCodec.encode(.triggerList(triggers: Array(repeating: trigger, count: 255))).isEmpty)
+        XCTAssertTrue(HealthControlCodec.encode(.ack(recordIds: Array(repeating: 1, count: 256))).isEmpty)
+        let long = String(repeating: "a", count: 65_536)
+        XCTAssertTrue(HealthControlCodec.encode(.triggerList(triggers: [.init(index: 0, kind: 0, payload: long)])).isEmpty)
+        XCTAssertTrue(HealthControlCodec.encode(.appList(chunkIndex: 0, isFinal: true,
+            entries: [RemoteAppInfo(packageName: "a", label: long)])).isEmpty)
+    }
+
     func testRejectsMalformedAppList() throws {
         // Truncated entry: cut inside the label bytes
         let encoded = HealthControlCodec.encode(
@@ -555,6 +581,38 @@ final class AckedRecordsStoreTests: XCTestCase {
         XCTAssertEqual(migrated[2], IndexSet([101]))
     }
 
+    /// After a reboot the file is unreadable until the first unlock. That is not
+    /// an empty store: nothing is recorded and the saved IDs survive.
+    func testUnreadableFileIsNotTreatedAsEmpty() throws {
+        let dir = tempDirectory()
+        let path = dir.appendingPathComponent("health-saved-record-ids.json").path
+        XCTAssertTrue(AckedRecordsStore(directory: dir).record([10, 11], for: 5))
+        try FileManager.default.setAttributes([.posixPermissions: 0], ofItemAtPath: path)
+
+        let store = AckedRecordsStore(directory: dir)
+        XCTAssertFalse(store.record([12], for: 5), "an ACK here would rest on a file that lost 10 and 11")
+        XCTAssertFalse(store.contains(12, for: 5))
+
+        try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: path)
+        XCTAssertTrue(store.contains(10, for: 5), "the same instance recovers once the file is readable")
+        XCTAssertTrue(store.record([12], for: 5))
+        let reloaded = AckedRecordsStore(directory: dir)
+        for id: Int64 in [10, 11, 12] { XCTAssertTrue(reloaded.contains(id, for: 5)) }
+    }
+
+    /// A damaged file must not block sync forever, and is kept aside, not overwritten.
+    func testDamagedFileIsKeptAside() throws {
+        let dir = tempDirectory()
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        let damaged = Data("{\"5\":[10,".utf8)
+        try damaged.write(to: dir.appendingPathComponent("health-saved-record-ids.json"))
+        let store = AckedRecordsStore(directory: dir)
+        XCTAssertTrue(store.record([12], for: 5))
+        XCTAssertTrue(AckedRecordsStore(directory: dir).contains(12, for: 5))
+        let copy = dir.appendingPathComponent("health-saved-record-ids.damaged.json")
+        XCTAssertEqual(try Data(contentsOf: copy), damaged)
+    }
+
     /// Replay: a batch re-sent after an ACK was lost must be detectable.
     func testReplayedIdsAreDetected() {
         let store = AckedRecordsStore(directory: tempDirectory())
@@ -597,7 +655,7 @@ final class HealthKitWriterMappingTests: XCTestCase {
         var creations = 0
         var attempts = 0
         func attempt() async throws {
-            try await HealthKitWriter.commitWorkout(existing: { committed }, create: {
+            try await HealthKitWriter.commitWorkout(needsRoute: true, existing: { committed }, create: {
                 guard canCreate else { throw RouteError.permissionRevoked }
                 creations += 1
                 committed = 7
@@ -614,6 +672,33 @@ final class HealthKitWriterMappingTests: XCTestCase {
         try await attempt()
         XCTAssertEqual(creations, 1)
         XCTAssertEqual(attempts, 2)
+    }
+
+    /// HealthKit returns neither workout nor error when it saved while the iPhone is locked.
+    func testLockedSaveWithoutRouteCountsAsSaved() async throws {
+        var creations = 0
+        try await HealthKitWriter.commitWorkout(needsRoute: false, existing: { Int?.none }, create: {
+            creations += 1
+            return nil
+        }, finishRoute: { _ in XCTFail("no workout to attach a route to") })
+        XCTAssertEqual(creations, 1)
+    }
+
+    func testLockedSaveWithRouteIsCompletedByRetryWithoutDuplicate() async throws {
+        var committed: Int?
+        var creations = 0
+        var routes: [Int] = []
+        func attempt() async throws {
+            try await HealthKitWriter.commitWorkout(needsRoute: true, existing: { committed }, create: {
+                creations += 1
+                committed = 7
+                return nil
+            }, finishRoute: { routes.append($0) })
+        }
+        do { try await attempt(); XCTFail("The route is still missing, so nothing may be ACKed") } catch { }
+        try await attempt()
+        XCTAssertEqual(creations, 1)
+        XCTAssertEqual(routes, [7])
     }
 
     func testCentimetersConvertToMeters() {
@@ -804,6 +889,21 @@ final class HealthSyncManagerMockedSaveTests: XCTestCase {
         return record(6, id: id, body: body)
     }
 
+    func testNewRecordsAreAskedForOnlyWithAWatch() {
+        func asked() -> Int {
+            channel.sent.filter { if case .timeSync? = try? HealthControlCodec.decode($0) { true } else { false } }.count
+        }
+        manager.askForNewRecords()
+        XCTAssertEqual(asked(), 0)
+        hello(nonce: 7)
+        let before = asked()
+        manager.askForNewRecords()
+        XCTAssertEqual(asked(), before + 1)
+        manager.resetLink()
+        manager.askForNewRecords()
+        XCTAssertEqual(asked(), before + 1)
+    }
+
     private func hello(nonce: UInt32) {
         manager.handleControlWrite(HealthControlCodec.encode(
             .hello(installNonce: nonce, typeBitmap: 0xFF, cursorRecordId: 0)
@@ -824,7 +924,7 @@ final class HealthSyncManagerMockedSaveTests: XCTestCase {
         hello(nonce: 1)
         send(batch([
             record(1, id: 1, body: le(72, 2) + le(1_000, 8)),
-            steps(id: 2, count: 500, start: 0, end: 10),
+            steps(id: 2, count: 500, start: 1, end: 10),
         ]))
         XCTAssertEqual(channel.ackBatches, [[1, 2]])
         XCTAssertEqual(writer.saved.map(\.kind), ["hr", "steps"])
@@ -834,7 +934,7 @@ final class HealthSyncManagerMockedSaveTests: XCTestCase {
     func testFailedSaveLeavesRetryableGap() {
         writer.failingRecordIds = [101]
         hello(nonce: 1)
-        let payload = batch([floors(id: 100, count: 3), steps(id: 101, count: 50, start: 0, end: 10),
+        let payload = batch([floors(id: 100, count: 3), steps(id: 101, count: 50, start: 1, end: 10),
                              distance(id: 102, cm: 12345)])
         send(payload)
         XCTAssertEqual(channel.ackBatches, [[100, 102]])
@@ -848,14 +948,14 @@ final class HealthSyncManagerMockedSaveTests: XCTestCase {
     func testDeniedStepsDoNotBlockDistance() {
         writer.denied = [.steps]
         hello(nonce: 1)
-        send(batch([steps(id: 101, count: 50, start: 0, end: 10), distance(id: 102, cm: 12345)]))
+        send(batch([steps(id: 101, count: 50, start: 1, end: 10), distance(id: 102, cm: 12345)]))
         XCTAssertEqual(writer.saved.map(\.recordId), [102])
         XCTAssertEqual(channel.ackBatches, [[102]])
     }
 
     func testReplayedBatchIsReackedWithoutRewrite() {
         hello(nonce: 9)
-        let payload = batch([steps(id: 1, count: 100, start: 0, end: 5), steps(id: 2, count: 200, start: 5, end: 9)])
+        let payload = batch([steps(id: 1, count: 100, start: 1, end: 5), steps(id: 2, count: 200, start: 5, end: 9)])
         send(payload)
         send(payload)
         XCTAssertEqual(channel.ackBatches, [[1, 2], [1, 2]])
@@ -872,10 +972,10 @@ final class HealthSyncManagerMockedSaveTests: XCTestCase {
 
     func testReinstallNonceDoesNotSuppressReusedIds() {
         hello(nonce: 1)
-        send(batch([steps(id: 1, count: 100, start: 0, end: 5)]))
+        send(batch([steps(id: 1, count: 100, start: 1, end: 5)]))
 
         hello(nonce: 2)
-        send(batch([steps(id: 1, count: 300, start: 0, end: 5)]))
+        send(batch([steps(id: 1, count: 300, start: 1, end: 5)]))
         XCTAssertEqual(writer.saved.map(\.recordId), [1, 1])
     }
 
@@ -917,14 +1017,14 @@ final class HealthSyncManagerMockedSaveTests: XCTestCase {
     func testWorkoutWaitsForDeclaredHrChunksThenAcksAll() {
         hello(nonce: 1)
         manager.handleDataWrite(batch([workoutHeader(id: 1, hrRecords: 2, gpsRecords: 0)]))
-        manager.handleDataWrite(batch([hrStream(id: 2, samples: [(100, 120), (200, 121), (300, 122)])]))
-        manager.handleDataWrite(batch([hrStream(id: 2, samples: [(100, 120), (200, 121), (300, 122)])]))
+        manager.handleDataWrite(batch([hrStream(id: 2, samples: [(1_100, 120), (1_200, 121), (1_300, 122)])]))
+        manager.handleDataWrite(batch([hrStream(id: 2, samples: [(1_100, 120), (1_200, 121), (1_300, 122)])]))
         // Battery ACK is a barrier for the preceding chunks.
         send(batch([record(8, id: 99, body: [50] + le(400, 8))]))
         XCTAssertEqual(channel.ackBatches, [[99]])
         XCTAssertTrue(writer.workouts.isEmpty)
 
-        send(batch([hrStream(id: 3, samples: [(400, 123)])]))
+        send(batch([hrStream(id: 3, samples: [(1_400, 123)])]))
         XCTAssertEqual(channel.ackBatches, [[99], [1, 2, 3]])
         XCTAssertEqual(writer.workouts.map(\.hrSamples), [4])
     }
@@ -936,6 +1036,97 @@ final class HealthSyncManagerMockedSaveTests: XCTestCase {
         send(batch([workoutHeader(id: 1, hrRecords: 0, gpsRecords: 0)]))
         XCTAssertEqual(channel.ackBatches, [[1]])
         XCTAssertEqual(writer.workouts.map(\.hrSamples), [0])
+    }
+
+    /// Implausible records are neither saved nor ACKed; the rest of the batch continues.
+    func testInvalidRecordsAreNotSavedOrAcked() {
+        hello(nonce: 1)
+        let future = UInt64(Date().addingTimeInterval(3_600).timeIntervalSince1970 * 1000)
+        send(batch([
+            record(1, id: 1, body: le(301, 2) + le(1_000, 8)),
+            record(1, id: 2, body: le(72, 2) + le(future, 8)),
+            steps(id: 3, count: 10, start: 200, end: 100),
+            steps(id: 4, count: .max, start: 100, end: 200),
+            steps(id: 5, count: 10, start: 1, end: 345_600_002),
+            record(1, id: 6, body: le(72, 2) + le(1_000, 8)),
+        ]))
+        XCTAssertEqual(writer.saved.map(\.recordId), [6])
+        XCTAssertEqual(channel.ackBatches, [[6]])
+        XCTAssertFalse(store.contains(1, for: 1))
+    }
+
+    func testInvalidRecordErrorCarriesNoHealthValue() {
+        hello(nonce: 1)
+        send(batch([record(1, id: 1, body: le(301, 2) + le(1_000, 8)), floors(id: 2, count: 1)]))
+        XCTAssertNotNil(manager.lastError)
+        XCTAssertFalse(manager.lastError?.contains("301") ?? true)
+    }
+
+    func testIncoherentWorkoutIsNotSavedOrAcked() {
+        hello(nonce: 1)
+        var body: [UInt8] = [0]
+        body += le(2_000, 8) + le(1_000, 8) + le(30, 4) + [UInt8](repeating: 0, count: 14)
+        send(batch([record(5, id: 1, body: body), floors(id: 2, count: 1)]))
+        XCTAssertTrue(writer.workouts.isEmpty)
+        XCTAssertEqual(channel.ackBatches, [[2]])
+    }
+
+    /// One bad sensor reading must not cost the whole workout.
+    func testWorkoutDropsOnlyImplausibleHeartRates() {
+        hello(nonce: 1)
+        send(batch([workoutHeader(id: 1, hrRecords: 1, gpsRecords: 0),
+                    hrStream(id: 2, samples: [(1_100, 120), (1_200, 0), (1_300, 400), (10, 90)])]))
+        XCTAssertEqual(writer.workouts.map(\.hrSamples), [1])
+        XCTAssertEqual(channel.ackBatches, [[1, 2]])
+    }
+
+    func testUnsolicitedAppListIsIgnored() {
+        var persisted = 0
+        manager.appListPersister = { _, _, _ in persisted += 1 }
+        let list = HealthControlCodec.encode(.appList(chunkIndex: 0, isFinal: true, entries: [
+            RemoteAppInfo(packageName: "example.test", label: "Synthetic")]))
+        hello(nonce: 1)
+        manager.handleControlWrite(list)
+        send(batch([floors(id: 1, count: 1)])) // barrier: main-queue work has run
+        XCTAssertEqual(persisted, 0)
+
+        manager.requestAppList()
+        manager.handleControlWrite(list)
+        send(batch([floors(id: 2, count: 1)]))
+        XCTAssertEqual(persisted, 1)
+    }
+
+    /// Without the saved IDs, a replay could not be told from a new record.
+    func testNothingIsSavedWhileSavedIdsAreUnreadable() throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("locked-\(UUID().uuidString)", isDirectory: true)
+        addTeardownBlock { try? FileManager.default.removeItem(at: dir) }
+        let path = dir.appendingPathComponent("health-saved-record-ids.json").path
+        XCTAssertTrue(AckedRecordsStore(directory: dir).record([1], for: 1))
+        try FileManager.default.setAttributes([.posixPermissions: 0], ofItemAtPath: path)
+        manager = HealthSyncManager(writer: writer, ackedStore: AckedRecordsStore(directory: dir))
+        manager.channel = channel
+        hello(nonce: 1)
+        let reported = expectation(description: "Error shown")
+        let watcher = manager.$lastError.sink { if $0 != nil { reported.fulfill() } }
+        manager.handleDataWrite(batch([floors(id: 1, count: 3)]))
+        wait(for: [reported], timeout: 3)
+        watcher.cancel()
+        XCTAssertTrue(writer.saved.isEmpty)
+
+        try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: path)
+        send(batch([floors(id: 1, count: 3), floors(id: 2, count: 1)]))
+        XCTAssertEqual(writer.saved.map(\.recordId), [2])
+        XCTAssertEqual(channel.ackBatches, [[1, 2]])
+    }
+
+    /// Text typed in the trigger editor reaches the encoder, so size must not trap.
+    func testOversizedTriggerListIsReportedNotSent() {
+        manager.triggersProvider = { _ in
+            [RemoteTrigger(index: 0, kind: 1, payload: String(repeating: "a", count: 70_000))]
+        }
+        hello(nonce: 1)
+        XCTAssertNotNil(manager.lastError)
+        XCTAssertEqual(channel.sent.count, 1, "only TIME_SYNC")
     }
 }
 

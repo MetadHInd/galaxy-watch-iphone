@@ -13,9 +13,10 @@ struct WearBridgeShortcuts: AppShortcutsProvider {
 @main
 struct AncsBridgeApp: App {
     @StateObject private var bleViewModel = BLEViewModel()
+    @AppStorage(Appearance.key) private var appearance = Appearance.system
 
     init() {
-        // Before any scene: a tap on a quick reply notification may be what launches the app.
+        // Before any scene: quick reply taps must reach the delegate.
         QuickReplyLauncher.shared.activate()
     }
 
@@ -23,6 +24,8 @@ struct AncsBridgeApp: App {
         WindowGroup {
             ContentView()
                 .environmentObject(bleViewModel)
+                .tint(Hue.blue.accent)
+                .background(AppearanceSetter(appearance: appearance))
                 .task { QuickReplyLauncher.shared.requestAuthorization() }
         }
     }

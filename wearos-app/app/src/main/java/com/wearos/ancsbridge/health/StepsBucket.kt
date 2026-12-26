@@ -16,14 +16,21 @@ internal class StepsBucket(private val spanMs: Long) {
     private var firstStartMs = 0L
     private var lastEndMs = 0L
 
-    fun add(deltaSteps: Long, startMs: Long, endMs: Long) {
-        if (deltaSteps <= 0) return
+    /**
+     * Adds steps. When they start past the span of the pending accumulation (one restored
+     * after a restart), that one is closed first and returned for the caller to emit, so
+     * a single record never stretches over the downtime.
+     */
+    fun add(deltaSteps: Long, startMs: Long, endMs: Long): Entry? {
+        if (deltaSteps <= 0) return null
+        val overdue = if (isDue(startMs)) drain() else null
         if (empty) {
             empty = false
             firstStartMs = startMs
         }
         if (endMs > lastEndMs) lastEndMs = endMs
         total += deltaSteps
+        return overdue
     }
 
     /** True when a nonzero accumulation has aged past the bucket span. */

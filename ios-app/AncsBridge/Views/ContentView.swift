@@ -1,7 +1,7 @@
 import SwiftUI
 
-enum BridgeDestination: String {
-    case home, tools, camera, find, watches
+enum BridgeDestination: String, CaseIterable {
+    case home, tools, camera, find, contacts, watches
 
     init?(url: URL) {
         guard let host = url.host, url.absoluteString == "wearbridge://\(host)" else { return nil }
@@ -17,11 +17,12 @@ struct ContentView: View {
     @ObservedObject private var launch = BridgeLaunch.shared
     @State private var toolsFocus: BridgeDestination = .tools
     @State private var navigationRequest = UUID()
+    @Environment(\.scenePhase) private var phase
 
     var body: some View {
         TabView(selection: $tab) {
             Tab("Home", systemImage: "house", value: SectionTab.home) {
-                StatusView(selected: tab == .home)
+                StatusView(selected: tab == .home, openTools: navigate, openHealth: { tab = .health })
             }
             Tab("Health", systemImage: "heart", value: SectionTab.health) {
                 HealthDashboard(directory: viewModel.peripheralManager.directory,
@@ -42,6 +43,13 @@ struct ContentView: View {
             NavigationStack {
                 WatchManagementView(manager: viewModel.peripheralManager)
                     .toolbar { Button("Done") { watches = false } }
+            }
+        }
+        .task(id: phase == .active) {
+            // In the background the watch sends larger batches, less often
+            while phase == .active, !Task.isCancelled {
+                viewModel.peripheralManager.healthSyncManager.askForNewRecords()
+                do { try await Task.sleep(for: .seconds(120), tolerance: .seconds(5)) } catch { return }
             }
         }
         .onOpenURL { if let destination = BridgeDestination(url: $0) { navigate(destination) } }
@@ -81,7 +89,7 @@ private struct WatchAccessory: View {
                             Text("\(value)%").monospacedDigit()
                         }
                         if let saved = health.lastSync {
-                            Text("Saved \(saved, style: .relative) ago").foregroundStyle(.secondary)
+                            Text("Saved \(saved, style: .relative) ago").foregroundStyle(Color.quiet)
                         }
                     }.fixedSize()
                     Image(systemName: "clock").accessibilityLabel("Watches")

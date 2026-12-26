@@ -13,6 +13,8 @@ import androidx.health.services.client.PassiveListenerCallback
 import androidx.health.services.client.data.DataPointContainer
 import androidx.health.services.client.data.DataType
 import androidx.health.services.client.data.PassiveListenerConfig
+import androidx.health.services.client.data.UserActivityInfo
+import androidx.health.services.client.data.UserActivityState
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -46,6 +48,9 @@ import java.util.concurrent.TimeUnit
  * accepted samples), so batched and out-of-order samples behave the same as
  * live ones.
  *
+ * Sleep: only when the watch reports the ASLEEP state. Falling asleep is checkpointed,
+ * and waking up emits one span without stages.
+ *
  * Steps: interval STEPS is preferred. STEPS_DAILY is used only when interval
  * steps are unsupported. Pending buckets and counter high-water marks are
  * checkpointed in Room and committed atomically with emitted records.
@@ -54,6 +59,8 @@ class HealthServicesCollector(
     private val context: Context,
     private val dao: HealthDao,
     private val scope: CoroutineScope,
+    /** Low battery alerts on the iPhone do not wait for a batch. */
+    private val onBatteryChanged: () -> Unit,
     private val onRecordsAvailable: () -> Unit
 ) {
 
@@ -79,6 +86,7 @@ class HealthServicesCollector(
         private const val CP_FLOORS = "floors"
         private const val CP_DISTANCE = "distance"
         private const val CP_STEPS_DAILY = "steps_daily"
+        private const val CP_SLEEP = "asleep_since"
     }
 
     private data class Grants(val motion: Boolean, val hr: Boolean)
@@ -104,6 +112,9 @@ class HealthServicesCollector(
     private var lastGrants: Grants? = null
     private var hrBlocked = false
     private var lastHrTs: Long? = null
+    private var sleep = SleepTracker()
+    private var sleepSupported = false
+    private var sleepRegistered = false
     private val pendingRecords = mutableListOf<HealthRecordEntity>()
     private var checkpoints = CheckpointDelta(emptyList())
 
@@ -120,9 +131,29 @@ class HealthServicesCollector(
                 lastBatteryRecordMs = now
                 post {
                     dao.insert(HealthRecordMapper.battery(pct, now))
-                    onRecordsAvailable()
+                    onBatteryChanged()
                 }
             }
+        }
+    }
+
+    /** On every connection: the iPhone keeps the last reading only while its app is alive. */
+    fun reportBattery(saved: () -> Unit) {
+        val percent = com.wearos.ancsbridge.tools.ToolsPages.batteryPercent(context) ?: return
+        val now = System.currentTimeMillis()
+        lastBatteryPercent = percent
+        lastBatteryRecordMs = now
+        post {
+            dao.insert(HealthRecordMapper.battery(percent, now))
+            saved()
+        }
+    }
+
+    /** Someone opened an app: closes the steps still being counted, then lets the sender run. */
+    fun flush(saved: () -> Unit) {
+        post {
+            stepsBucket.drain()?.let { commit(listOf(stepsRecord(it))) }
+            saved()
         }
     }
 
@@ -193,6 +224,12 @@ class HealthServicesCollector(
             val boot = Instant.now().minusMillis(SystemClock.elapsedRealtime())
             post { handlePoints(dataPoints, boot) }
         }
+
+        override fun onUserActivityInfoReceived(info: UserActivityInfo) {
+            // UNKNOWN says nothing about sleep, so it must not end a night
+            if (info.userActivityState == UserActivityState.USER_ACTIVITY_UNKNOWN) return
+            post { handleSleep(info.userActivityState == UserActivityState.USER_ACTIVITY_ASLEEP, info.stateChangeTime.toEpochMilli()) }
+        }
     }
 
     // ---- Consumer tasks --------------------------------------------------------
@@ -207,8 +244,10 @@ class HealthServicesCollector(
 
     private suspend fun fetchCapabilities(): Set<DataType<*, *>>? = withContext(Dispatchers.IO) {
         runCatching {
-            passiveClient.getCapabilitiesAsync().get(CAPABILITY_TIMEOUT_S, TimeUnit.SECONDS)
-                .supportedDataTypesPassiveMonitoring
+            val found = passiveClient.getCapabilitiesAsync().get(CAPABILITY_TIMEOUT_S, TimeUnit.SECONDS)
+            sleepSupported = UserActivityState.USER_ACTIVITY_ASLEEP in found.supportedUserActivityStates
+            Log.i(TAG, "Passive support: sleep=$sleepSupported, ${found.supportedDataTypesPassiveMonitoring.size} data types")
+            found.supportedDataTypesPassiveMonitoring
         }.getOrNull()
     }
 
@@ -236,13 +275,16 @@ class HealthServicesCollector(
             if (supported != null) {
                 if (DataType.FLOORS_DAILY in supported) types += DataType.FLOORS_DAILY
                 if (DataType.DISTANCE_DAILY in supported) types += DataType.DISTANCE_DAILY
+                // Only shown on the watch: records still come from the STEPS intervals
+                if (DataType.STEPS_DAILY in supported) types += DataType.STEPS_DAILY
             }
         }
         if (grants.hr && !hrBlocked && supported != null && DataType.HEART_RATE_BPM in supported) {
             types += DataType.HEART_RATE_BPM
         }
 
-        if (types == registeredTypes) return
+        val withSleep = grants.motion && sleepSupported
+        if (types == registeredTypes && withSleep == sleepRegistered) return
         if (registeredTypes.isNotEmpty()) clearRegistration()
         if (types.isEmpty()) {
             Log.i(TAG, "No granted passive metrics — not registered")
@@ -251,11 +293,12 @@ class HealthServicesCollector(
         try {
             val config = PassiveListenerConfig.builder()
                 .setDataTypes(types)
-                .setShouldUserActivityInfoBeRequested(false)
+                .setShouldUserActivityInfoBeRequested(withSleep)
                 .build()
             passiveClient.setPassiveListenerCallback(config, directExecutor, callback)
             registeredTypes = types
-            Log.i(TAG, "Passive registration: motion=${grants.motion} hr=${DataType.HEART_RATE_BPM in types} blocked=$hrBlocked")
+            sleepRegistered = withSleep
+            Log.i(TAG, "Passive registration: motion=${grants.motion} hr=${DataType.HEART_RATE_BPM in types} sleep=$withSleep blocked=$hrBlocked")
         } catch (e: Exception) {
             Log.e(TAG, "Passive registration threw: ${e.javaClass.simpleName}")
             if (DataType.HEART_RATE_BPM in types) {
@@ -280,12 +323,7 @@ class HealthServicesCollector(
         val now = System.currentTimeMillis()
         if (stepsBucket.isDue(now)) {
             val entry = stepsBucket.drain()
-            val records = if (entry != null) {
-                listOf(HealthRecordMapper.steps(entry.totalSteps, entry.startMs, entry.endMs))
-            } else {
-                emptyList()
-            }
-            commit(records)
+            commit(listOfNotNull(entry?.let(::stepsRecord)))
         } else if (pendingRecords.isNotEmpty() || checkpoints.needsRetry) {
             commit(emptyList())
         }
@@ -301,6 +339,7 @@ class HealthServicesCollector(
         }
         rows[CP_FLOORS]?.let { floors.restore(DailyCounter.State(it.day, it.high, it.lastTs)) }
         rows[CP_DISTANCE]?.let { distance.restore(DailyCounter.State(it.day, it.high, it.lastTs)) }
+        rows[CP_SLEEP]?.let { sleep = SleepTracker(it.lastTs) }
         rows[CP_STEPS_DAILY]?.let { dailySteps.restore(DailyCounter.State(it.day, it.high, it.lastTs)) }
     }
 
@@ -314,6 +353,14 @@ class HealthServicesCollector(
         floors.snapshot()?.let { upserts += counterRow(CP_FLOORS, it) }
         distance.snapshot()?.let { upserts += counterRow(CP_DISTANCE, it) }
         dailySteps.snapshot()?.let { upserts += counterRow(CP_STEPS_DAILY, it) }
+        if (sleep.asleepSince > 0) {
+            upserts += CollectorCheckpointEntity(
+                name = CP_SLEEP, day = 0, high = 0, lastTs = sleep.asleepSince,
+                pendingTotal = 0, pendingStart = 0, pendingEnd = 0
+            )
+        } else {
+            deletes += CP_SLEEP
+        }
         val bucket = stepsBucket.snapshot()
         if (bucket != null) {
             upserts += CollectorCheckpointEntity(
@@ -342,6 +389,9 @@ class HealthServicesCollector(
         pendingTotal = 0, pendingStart = 0, pendingEnd = 0
     )
 
+    private fun stepsRecord(entry: StepsBucket.Entry) =
+        HealthRecordMapper.steps(entry.totalSteps, entry.startMs, entry.endMs)
+
     private fun delta(counter: DailyCounter, value: Double, end: Instant) =
         counter.update(value, end.toEpochMilli(), end.atZone(java.time.ZoneId.systemDefault()).toLocalDate().toEpochDay())
 
@@ -365,7 +415,40 @@ class HealthServicesCollector(
                 }
         }
         val motionChanged = grants.motion && collectMotion(dp, boot, out)
+        showToday(dp, boot, grants)
         if (motionChanged || out.isNotEmpty()) commit(out)
+    }
+
+    private suspend fun handleSleep(asleep: Boolean, at: Long) {
+        if (!currentGrants().motion) return
+        val before = sleep.asleepSince
+        val span = sleep.onState(asleep, at)
+        if (span == null && sleep.asleepSince == before) return
+        Log.i(TAG, if (asleep) "Sleep started" else "Sleep ended, saved=${span != null}")
+        commit(listOfNotNull(span?.let { HealthRecordMapper.sleepStage(HealthTlv.SLEEP_UNSPECIFIED, it.startMs, it.endMs) }))
+        if (span != null) TodayStats.update {
+            val day = Instant.ofEpochMilli(span.endMs).atZone(java.time.ZoneId.systemDefault()).toLocalDate().toEpochDay()
+            it.withSleep(day, (span.endMs - span.startMs) / 60_000)
+        }
+    }
+
+    private fun showToday(dp: DataPointContainer, boot: Instant, grants: Grants) {
+        val zone = java.time.ZoneId.systemDefault()
+        TodayStats.update { current ->
+            var next = current
+            if (grants.motion) {
+                dp.getData(DataType.STEPS_DAILY).forEach { p ->
+                    next = next.withSteps(p.getEndInstant(boot).atZone(zone).toLocalDate().toEpochDay(), p.value)
+                }
+                dp.getData(DataType.DISTANCE_DAILY).forEach { p ->
+                    next = next.withDistance(p.getEndInstant(boot).atZone(zone).toLocalDate().toEpochDay(), p.value)
+                }
+            }
+            if (grants.hr) dp.getData(DataType.HEART_RATE_BPM).filter { it.value > 0 }.forEach { p ->
+                next = next.withHeartRate(p.value.toInt(), p.getTimeInstant(boot).toEpochMilli())
+            }
+            next
+        }
     }
 
     private fun collectMotion(dp: DataPointContainer, boot: Instant, out: MutableList<HealthRecordEntity>): Boolean {
@@ -385,7 +468,7 @@ class HealthServicesCollector(
         if (useDailySteps) {
             dp.getData(DataType.STEPS_DAILY).sortedBy { it.endDurationFromBoot }.forEach { p ->
                 delta(dailySteps, p.value.toDouble(), p.getEndInstant(boot))?.let {
-                    stepsBucket.add(it.count, it.start, it.end)
+                    stepsBucket.add(it.count, it.start, it.end)?.let { due -> out += stepsRecord(due) }
                 }
             }
         } else {
@@ -394,7 +477,7 @@ class HealthServicesCollector(
                     p.value,
                     p.getStartInstant(boot).toEpochMilli(),
                     p.getEndInstant(boot).toEpochMilli()
-                )
+                )?.let { due -> out += stepsRecord(due) }
             }
         }
         return previous != stepsBucket.snapshot() || floorPoints.isNotEmpty() || distancePoints.isNotEmpty() ||

@@ -137,7 +137,7 @@ class HealthTransferTest {
     )
 
     @Test
-    fun loneNewRecordFlushesAfterTwoMinutes() = runTest {
+    fun loneNewRecordWaitsForTheBatchDelay() = runTest {
         val store = FakeStore()
         val transfer = store.transfer(backgroundScope, fullBatch)
         backgroundScope.launch { transfer.run() }
@@ -145,13 +145,33 @@ class HealthTransferTest {
 
         store.rows += hr(1)
         transfer.signal()
-        advanceTimeBy(119_999)
+        advanceTimeBy(HealthTransfer.FLUSH_DELAY_MS - 1)
         runCurrent()
-        assertTrue("no data before 120 s", store.dataBatches().isEmpty())
+        assertTrue("no data before the delay", store.dataBatches().isEmpty())
 
         advanceTimeBy(1)
         runCurrent()
         assertEquals(listOf(listOf(1L)), store.dataBatches())
+    }
+
+    @Test
+    fun openingAnAppSendsWaitingRecordsAtOnceAndOnlyOnce() = runTest {
+        val store = FakeStore()
+        val transfer = store.transfer(backgroundScope, fullBatch)
+        backgroundScope.launch { transfer.run() }
+        runCurrent()
+
+        store.rows += hr(1)
+        transfer.signal()
+        transfer.sendNow()
+        runCurrent()
+        assertEquals(listOf(listOf(1L)), store.dataBatches())
+
+        transfer.ack(listOf(1L))
+        transfer.sendNow()
+        advanceTimeBy(HealthTransfer.FLUSH_DELAY_MS)
+        runCurrent()
+        assertEquals("nothing new, nothing sent", 1, store.dataBatches().size)
     }
 
     @Test
@@ -235,7 +255,7 @@ class HealthTransferTest {
         advanceTimeBy(100)
         store.rows += hr(2)
         transfer.signal()
-        advanceTimeBy(120_000)
+        advanceTimeBy(HealthTransfer.FLUSH_DELAY_MS)
         runCurrent()
         assertEquals(listOf(2L), store.dataBatches().last())
         transfer.ack(listOf(1L, 2L))

@@ -212,6 +212,77 @@ class DataSourceAssemblerTest {
         assertEquals(2L, notification!!.uid)
     }
 
+    @Test
+    fun `data without a pending request is ignored`() {
+        assertNull(assembler.onDataReceived(byteArrayOf(0x00, 0x2A, 0x00, 0x00, 0x00)))
+        assertNull(assembler.onDataReceived(buildResponse(0, 0x2A, listOf(0 to "app", 1 to "Bob"))))
+    }
+
+    @Test
+    fun `a request for zero attributes never completes`() {
+        assembler.expectNotificationAttributes(uid = 1, requestedAttributes = emptyList(), category = 0, flags = 0)
+        assertNull(assembler.onDataReceived(buildResponse(0, 1, listOf(0 to "app"))))
+    }
+
+    @Test
+    fun `a response for another uid is discarded and the expected one still completes`() {
+        expectAppAndTitle(uid = 9)
+        assertNull(assembler.onDataReceived(buildResponse(0, 8, listOf(0 to "stale", 1 to "Old"))))
+
+        val n = assembler.onDataReceived(buildResponse(0, 9, listOf(0 to "app", 1 to "Bob")))
+        assertEquals(9L, n!!.uid)
+        assertEquals("Bob", n.title)
+    }
+
+    @Test
+    fun `every fragment of a response for another uid is discarded`() {
+        val stale = buildResponse(0, 8, listOf(0 to "com.apple.MobileSMS", 1 to "Old"))
+        val expected = buildResponse(0, 9, listOf(0 to "app", 1 to "Bob"))
+        for (splitAt in 1 until stale.size) {
+            expectAppAndTitle(uid = 9)
+            assertNull(assembler.onDataReceived(stale.copyOfRange(0, splitAt)))
+            assertNull(assembler.onDataReceived(stale.copyOfRange(splitAt, stale.size)))
+            val n = assembler.onDataReceived(expected)
+            assertEquals("split at $splitAt", "Bob", n?.title)
+        }
+    }
+
+    @Test
+    fun `an unknown or unrequested command keeps the pending request`() {
+        expectAppAndTitle(uid = 9)
+        assertNull(assembler.onDataReceived(byteArrayOf(0x7F, 0x01, 0x02)))
+        assertNull(assembler.onDataReceived(byteArrayOf(0x01, 0x61, 0x00, 0x00, 0x01, 0x00, 0x61)))
+
+        val n = assembler.onDataReceived(buildResponse(0, 9, listOf(0 to "app", 1 to "Bob")))
+        assertEquals("Bob", n?.title)
+        assertEquals("app", n?.appIdentifier)
+    }
+
+    @Test
+    fun `an oversized response is dropped instead of buffered`() {
+        expectAppAndTitle(uid = 9)
+        // Announces a 65535-byte attribute, then keeps sending
+        assertNull(assembler.onDataReceived(byteArrayOf(0, 9, 0, 0, 0, 0, 0xFF.toByte(), 0xFF.toByte())))
+        repeat(200) { assertNull(assembler.onDataReceived(ByteArray(500) { 0x41 })) }
+
+        expectAppAndTitle(uid = 10)
+        assertEquals("Bob", assembler.onDataReceived(buildResponse(0, 10, listOf(0 to "app", 1 to "Bob")))?.title)
+    }
+
+    @Test
+    fun `an oversized response cannot complete`() {
+        expectAppAndTitle(uid = 9)
+        val huge = "A".repeat(60_000)
+        assertNull(assembler.onDataReceived(buildResponse(0, 9, listOf(0 to "app", 1 to huge))))
+    }
+
+    private fun expectAppAndTitle(uid: Long) = assembler.expectNotificationAttributes(
+        uid = uid,
+        requestedAttributes = listOf(AncsConstants.ATTR_APP_IDENTIFIER, AncsConstants.ATTR_TITLE),
+        category = 0,
+        flags = 0
+    )
+
     // Helper to build a raw ANCS Data Source response
     private fun buildResponse(
         commandId: Int,

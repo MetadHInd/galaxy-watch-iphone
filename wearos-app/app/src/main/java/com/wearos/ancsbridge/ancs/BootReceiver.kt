@@ -1,5 +1,6 @@
 package com.wearos.ancsbridge.ancs
 
+import android.app.ForegroundServiceStartNotAllowedException
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
@@ -28,7 +29,14 @@ class BootReceiver : BroadcastReceiver() {
             val serviceIntent = Intent(context, AncsService::class.java).apply {
                 action = AncsService.ACTION_RECONNECT
             }
-            context.startForegroundService(serviceIntent)
+            try {
+                context.startForegroundService(serviceIntent)
+            } catch (e: ForegroundServiceStartNotAllowedException) {
+                // Android 15+ also sends BOOT_COMPLETED when the app is opened after a force stop,
+                // without the exemption of a real boot. If another screen (charging) covers the app
+                // by then, this throws; MainActivity starts the service itself once it is visible.
+                Log.w(TAG, "Not allowed to start now; the app will start the service when opened")
+            }
         }
     }
 }

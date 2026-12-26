@@ -61,4 +61,30 @@ class AmsStateTest {
         assertEquals(state, state.withEntityUpdate(AmsConstants.ENTITY_QUEUE, 0, "3", 0))
         assertEquals(state, state.withEntityUpdate(AmsConstants.ENTITY_TRACK, 99, "x", 0))
     }
+
+    @Test
+    fun `volume is limited to the 0 to 1 range`() {
+        assertEquals(1f, volume("1e10").volume, 0f)
+        assertEquals(1f, volume("1.5").volume, 0f)
+        assertEquals(0f, volume("-3").volume, 0f)
+    }
+
+    @Test
+    fun `non-finite numbers are rejected`() {
+        for (bad in listOf("NaN", "Infinity", "-Infinity", "1e99")) {
+            assertEquals(bad, 0.5f, volume(bad, AmsState(volume = 0.5f)).volume, 0f)
+
+            val info = AmsState().withEntityUpdate(
+                AmsConstants.ENTITY_PLAYER, AmsConstants.PLAYER_ATTR_PLAYBACK_INFO, "1,$bad,$bad", 0
+            )
+            assertEquals(bad, 0f, info.playbackRate, 0f)
+            assertEquals(bad, 0f, info.elapsedSec, 0f)
+
+            val track = AmsState().withEntityUpdate(AmsConstants.ENTITY_TRACK, AmsConstants.TRACK_ATTR_DURATION, bad, 0)
+            assertEquals(bad, 0f, track.durationSec, 0f)
+        }
+    }
+
+    private fun volume(value: String, from: AmsState = AmsState()) =
+        from.withEntityUpdate(AmsConstants.ENTITY_PLAYER, AmsConstants.PLAYER_ATTR_VOLUME, value, 0)
 }

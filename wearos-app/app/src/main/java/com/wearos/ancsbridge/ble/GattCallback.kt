@@ -7,6 +7,7 @@ import android.bluetooth.BluetoothGattCharacteristic
 import android.bluetooth.BluetoothGattDescriptor
 import android.bluetooth.BluetoothProfile
 import android.util.Log
+import androidx.annotation.Keep
 
 /**
  * BluetoothGattCallback implementation that routes ANCS characteristic changes
@@ -27,7 +28,11 @@ class GattCallback(
     private val onCallStateChanged: ((ByteArray) -> Unit)? = null,
     /** Characteristics that aren't ANCS/companion (uppercase UUID, value). Returns true if handled. */
     private val onOtherCharacteristicChanged: ((String, ByteArray) -> Boolean)? = null,
-    private val onHealthControlChanged: ((ByteArray) -> Unit)? = null
+    private val onHealthControlChanged: ((ByteArray) -> Unit)? = null,
+    /** The link has new settings: the silence it bears, in units of 10 ms. */
+    private val onLinkUpdated: ((BluetoothGatt, Int) -> Unit)? = null,
+    /** The iPhone's service list changed on a live link (companion app opened, closed or restarted). */
+    private val onServiceListChanged: ((BluetoothGatt) -> Unit)? = null
 ) : BluetoothGattCallback() {
 
     companion object {
@@ -39,11 +44,11 @@ class GattCallback(
         Log.d(TAG, "Connection state changed: status=$status newState=$newState")
         when (newState) {
             BluetoothProfile.STATE_CONNECTED -> {
-                Log.i(TAG, "Connected to ${gatt.device.address}")
+                Log.i(TAG, "Connected")
                 onConnected(gatt)
             }
             BluetoothProfile.STATE_DISCONNECTED -> {
-                Log.i(TAG, "Disconnected from ${gatt.device.address} status=$status")
+                Log.i(TAG, "Disconnected status=$status")
                 onDisconnected(gatt, status)
             }
         }
@@ -58,6 +63,19 @@ class GattCallback(
             }
         }
         onServicesDiscoveredCallback(gatt, status)
+    }
+
+    /** Android calls it, though the SDK does not list it. If a version stops doing so, the link just keeps what the iPhone chose. */
+    @Keep
+    @Suppress("unused")
+    fun onConnectionUpdated(gatt: BluetoothGatt, interval: Int, latency: Int, timeout: Int, status: Int) {
+        if (isCurrent(gatt) && status == BluetoothGatt.GATT_SUCCESS) onLinkUpdated?.invoke(gatt, timeout)
+    }
+
+    override fun onServiceChanged(gatt: BluetoothGatt) {
+        if (!isCurrent(gatt)) return
+        Log.i(TAG, "Service list changed")
+        onServiceListChanged?.invoke(gatt)
     }
 
     @Deprecated("Deprecated in Java")

@@ -9,6 +9,11 @@ settings:
     MARKETING_VERSION: "2.1.0"
     CURRENT_PROJECT_VERSION: "4"
 
+packages:
+  GoogleMaps:
+    url: https://github.com/googlemaps/ios-maps-sdk
+    exactVersion: 11.4.0
+
 targets:
   AncsBridge:
     type: application
@@ -18,7 +23,12 @@ targets:
       Release: Config/Shared.xcconfig
     sources:
       - AncsBridge
+    postCompileScripts:
+      - name: Local 3D model
+        basedOnDependencyAnalysis: false
+        script: if [ -d "$SRCROOT/Local3D" ]; then cp "$SRCROOT"/Local3D/watch* "$TARGET_BUILD_DIR/$UNLOCALIZED_RESOURCES_FOLDER_PATH/"; fi
     dependencies:
+      - package: GoogleMaps
       - target: WatchStatus
         embed: true
     capabilities:
@@ -27,6 +37,8 @@ targets:
       path: AncsBridge/Info-Generated.plist
       properties:
         CFBundleDisplayName: "WearBridge"
+        GMSAPIKey: $(WEARBRIDGE_GOOGLE_MAPS_KEY)
+        WearBridgePlacesKey: $(WEARBRIDGE_GOOGLE_PLACES_KEY)
         WearBridgeWidgetGroup: group.$(WEARBRIDGE_BUNDLE_ID)
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
@@ -34,6 +46,10 @@ targets:
         NSSupportsLiveActivities: true
         CFBundleURLTypes:
           - CFBundleURLSchemes: [wearbridge]
+        NSContactsUsageDescription: Call your contacts from the watch and open the right chat when you reply from it.
+        NSCalendarsFullAccessUsageDescription: Show your next events on the watch when you turn it on.
+        NSRemindersFullAccessUsageDescription: Show your dated reminders next to your events on the watch.
+        NSLocationWhenInUseUsageDescription: Find places near you, guide you there on the watch, and read the forecast and the altitude of where you are.
         NSCameraUsageDescription: Capture photos and optional silent videos with your paired watch while the WearBridge camera preview is visible.
         NSPhotoLibraryAddUsageDescription: Save photos and silent videos taken with the WearBridge camera to Photos.
         NSBluetoothAlwaysUsageDescription: "WearBridge needs Bluetooth to connect to your watch and forward notifications."
@@ -42,6 +58,7 @@ targets:
         NSHealthUpdateUsageDescription: "WearBridge saves heart rate, steps, flights climbed, distance, sleep, workouts and available workout routes from your watch to Apple Health."
         UIBackgroundModes:
           - bluetooth-peripheral
+          - location
         UILaunchScreen: {}
         UISupportedInterfaceOrientations:
           - UIInterfaceOrientationPortrait

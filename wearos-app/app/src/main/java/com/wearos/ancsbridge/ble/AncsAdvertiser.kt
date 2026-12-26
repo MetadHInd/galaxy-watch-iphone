@@ -54,7 +54,7 @@ class AncsAdvertiser(private val context: Context) {
         gattServer?.close()
         gattServer = bluetoothManager.openGattServer(context, object : BluetoothGattServerCallback() {
             override fun onConnectionStateChange(device: BluetoothDevice, status: Int, newState: Int) {
-                Log.i(TAG, "Incoming link ${device.address} status=$status newState=$newState")
+                Log.i(TAG, "Incoming link status=$status newState=$newState")
                 if (newState == BluetoothProfile.STATE_CONNECTED) {
                     trySend(device)
                 }
@@ -63,7 +63,7 @@ class AncsAdvertiser(private val context: Context) {
 
         val callback = object : AdvertiseCallback() {
             override fun onStartSuccess(settingsInEffect: AdvertiseSettings) {
-                Log.i(TAG, "Advertising as '$advertisedName' with ANCS solicitation")
+                Log.i(TAG, "Advertising with ANCS solicitation")
             }
 
             override fun onStartFailure(errorCode: Int) {

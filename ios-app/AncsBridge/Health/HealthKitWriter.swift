@@ -4,7 +4,7 @@ import CoreLocation
 import os.log
 
 private enum WorkoutWriteError: Error {
-    case noWorkout
+    case savedWhileLocked
     case writePermissionMissing
 }
 
@@ -91,6 +91,20 @@ class HealthKitWriter {
     /// Per-metric write permission. Overridable for tests.
     func isAuthorized(_ metric: HealthMetric) -> Bool {
         store.authorizationStatus(for: metric.sampleType) == .sharingAuthorized
+    }
+
+    /// Longest sample HealthKit accepts for a metric, nil when unlimited. Creating a
+    /// longer one raises an exception, so callers validate first.
+    func maximumDuration(for metric: HealthMetric) -> TimeInterval? {
+        let type = metric.sampleType
+        return type.isMaximumDurationRestricted ? type.maximumAllowedDuration : nil
+    }
+
+    /// A workout also yields energy and distance samples as long as itself.
+    func maximumWorkoutDuration(for header: WorkoutHeader) -> TimeInterval? {
+        var metrics: [HealthMetric] = [.workout, .activeEnergy]
+        if let distance = Self.distanceMetric(for: header.activityType) { metrics.append(distance) }
+        return metrics.compactMap { maximumDuration(for: $0) }.min()
     }
 
     // MARK: - Simple samples
@@ -213,6 +227,7 @@ class HealthKitWriter {
             // Retry after a route failure resumes on the saved workout: the
             // workout is looked up by sync identifier and never created twice.
             try await Self.commitWorkout(
+                needsRoute: !locations.isEmpty,
                 existing: { () async throws -> HKWorkout? in
                     guard !locations.isEmpty else { return nil }
                     return try await self.existingWorkout(syncIdentifier: workoutSyncId)
@@ -247,27 +262,37 @@ class HealthKitWriter {
     /// creates one; then finishes the route. Generic so tests can exercise the
     /// control flow without HealthKit. Throws from `finishRoute` leave the
     /// workout committed; a retry calls `existing` and skips `create`.
+    ///
+    /// `create` returns nil when the workout was saved but cannot be read back
+    /// because the iPhone is locked. Without a route that is a complete save.
+    /// With one, it throws so the retry finds the workout and adds the route.
     static func commitWorkout<T>(
+        needsRoute: Bool,
         existing: () async throws -> T?,
-        create: () async throws -> T,
+        create: () async throws -> T?,
         finishRoute: (T) async throws -> Void
     ) async throws {
         let committed: T
         if let found = try await existing() {
             committed = found
+        } else if let created = try await create() {
+            committed = created
+        } else if needsRoute {
+            throw WorkoutWriteError.savedWhileLocked
         } else {
-            committed = try await create()
+            return
         }
         try await finishRoute(committed)
     }
 
+    /// Nil without error means saved while locked (HKWorkoutBuilder.h).
     private func createWorkout(
         config: HKWorkoutConfiguration,
         metadata: [String: Any],
         samples: [HKSample],
         startDate: Date,
         endDate: Date
-    ) async throws -> HKWorkout {
+    ) async throws -> HKWorkout? {
         let builder = HKWorkoutBuilder(healthStore: store, configuration: config, device: HealthKitWriter.watchDevice)
         try await builder.beginCollection(at: startDate)
         try await builder.addMetadata(metadata)
@@ -275,10 +300,7 @@ class HealthKitWriter {
             try await builder.addSamples(samples)
         }
         try await builder.endCollection(at: endDate)
-        guard let workout = try await builder.finishWorkout() else {
-            throw WorkoutWriteError.noWorkout
-        }
-        return workout
+        return try await builder.finishWorkout()
     }
 
     /// Route is skipped if a route with the stable "-route" sync identifier
@@ -441,6 +463,7 @@ class HealthKitWriter {
         case 2: return .asleepDeep
         case 3: return .asleepREM
         case 4: return .inBed
+        case 5: return .asleepUnspecified // asleep, no stage measured
         default: return nil
         }
     }

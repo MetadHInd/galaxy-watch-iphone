@@ -67,4 +67,31 @@ class StepsBucketTest {
         assertEquals(60_000L, entry.startMs)
         assertEquals(70_000L, entry.endMs)
     }
+
+    @Test
+    fun restoredOverdueBucketIsReturnedBeforeNewStepsAreAdded() {
+        val bucket = StepsBucket(spanMs)
+        val restored = StepsBucket.Entry(100L, 0L, 60_000L)
+        bucket.restore(restored)
+
+        val twoDays = 2 * 24 * 60 * 60 * 1000L
+        assertEquals(restored, bucket.add(5, twoDays, twoDays + 5_000L))
+        assertEquals(StepsBucket.Entry(5L, twoDays, twoDays + 5_000L), bucket.drain())
+    }
+
+    @Test
+    fun stepsInsideTheSpanStayInTheSameBucket() {
+        val bucket = StepsBucket(spanMs)
+        assertEquals(null, bucket.add(5, 0L, 5_000L))
+        assertEquals(null, bucket.add(5, spanMs - 1, spanMs + 5_000L))
+        assertEquals(StepsBucket.Entry(10L, 0L, spanMs + 5_000L), bucket.snapshot())
+    }
+
+    @Test
+    fun zeroStepsDoNotCloseAnOverdueBucket() {
+        val bucket = StepsBucket(spanMs)
+        bucket.restore(StepsBucket.Entry(100L, 0L, 60_000L))
+        assertEquals(null, bucket.add(0, 900_000L, 905_000L))
+        assertEquals(100L, bucket.snapshot()!!.totalSteps)
+    }
 }

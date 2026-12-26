@@ -60,11 +60,14 @@ final class HealthHistoryReader {
                 case .steps, .flights, .meters:
                     result.samples += try await quantitySamples(metric, nonce: nonce, interval: interval)
                 case .sleep:
-                    result.samples += try await sleepSamples(nonce: nonce, interval: interval)
-                case .heartRate:
-                    if let latest = try await latestHeartRate(nonce: nonce, interval: interval) {
-                        result.samples.append(latest)
+                    result.stages = try await sleepSpans(nonce: nonce, interval: interval)
+                    // Totals count sleep only, never the awake spells
+                    result.samples += result.stages.filter { $0.stage != .awake }.map {
+                        HistorySample(syncID: $0.syncID, metric: .sleep, start: $0.start, end: $0.end, value: 0)
                     }
+                case .heartRate:
+                    result.pulse = try await heartRates(nonce: nonce, interval: interval)
+                    if let latest = result.pulse.max(by: { $0.start < $1.start }) { result.samples.append(latest) }
                 case .workouts:
                     result.workouts = try await workouts(nonce: nonce, interval: interval)
                 }
@@ -105,47 +108,31 @@ final class HealthHistoryReader {
         }
     }
 
-    private func sleepSamples(nonce: UInt32, interval: DateInterval) async throws -> [HistorySample] {
+    private func sleepSpans(nonce: UInt32, interval: DateInterval) async throws -> [SleepSpan] {
         let raw = try await fetch(HKCategoryType(.sleepAnalysis), interval: interval, nonce: nonce, metric: .sleep)
-        return raw.compactMap { sample -> HistorySample? in
+        return raw.compactMap { sample -> SleepSpan? in
             guard let category = sample as? HKCategorySample,
                   let syncID = Self.syncID(of: category),
-                  Self.isSleepStage(category.value) else { return nil }
-            return HistorySample(
-                syncID: syncID,
-                metric: .sleep,
-                start: category.startDate,
-                end: category.endDate,
-                value: 0
-            )
+                  let stage = Self.stage(category.value) else { return nil }
+            return SleepSpan(syncID: syncID, stage: stage, start: category.startDate, end: category.endDate)
         }
     }
 
-    /// Only the last 24 h of the interval are queried; the newest matching
-    /// measurement (including workout heart rate) is returned.
-    private func latestHeartRate(nonce: UInt32, interval: DateInterval) async throws -> HistorySample? {
+    /// Only the last 24 h of the interval are queried, including workout heart rate.
+    private func heartRates(nonce: UInt32, interval: DateInterval) async throws -> [HistorySample] {
         let windowStart = max(interval.start, interval.end.addingTimeInterval(-Self.heartRateLookback))
-        guard windowStart < interval.end else { return nil }
+        guard windowStart < interval.end else { return [] }
         let window = DateInterval(start: windowStart, end: interval.end)
         let raw = try await fetch(HKQuantityType(.heartRate), interval: window, nonce: nonce, metric: .heartRate)
         let bpmUnit = HKUnit.count().unitDivided(by: .minute())
-        var latest: HistorySample?
-        for sample in raw {
+        return raw.compactMap { sample -> HistorySample? in
             guard let quantity = sample as? HKQuantitySample,
                   (window.start..<window.end).contains(quantity.startDate),
-                  quantity.startDate > (latest?.start ?? .distantPast),
-                  let syncID = Self.syncID(of: quantity) else { continue }
+                  let syncID = Self.syncID(of: quantity) else { return nil }
             let bpm = quantity.quantity.doubleValue(for: bpmUnit)
-            guard bpm.isFinite, bpm > 0 else { continue }
-            latest = HistorySample(
-                syncID: syncID,
-                metric: .heartRate,
-                start: quantity.startDate,
-                end: quantity.endDate,
-                value: bpm
-            )
+            guard bpm.isFinite, bpm > 0 else { return nil }
+            return HistorySample(syncID: syncID, metric: .heartRate, start: quantity.startDate, end: quantity.endDate, value: bpm)
         }
-        return latest
     }
 
     private func workouts(nonce: UInt32, interval: DateInterval) async throws -> [HistoryWorkout] {
@@ -200,10 +187,18 @@ final class HealthHistoryReader {
     }
 
     static func isSleepStage(_ value: Int) -> Bool {
-        guard let stage = HKCategoryValueSleepAnalysis(rawValue: value) else { return false }
-        switch stage {
-        case .asleepCore, .asleepDeep, .asleepREM: return true
-        default: return false
+        stage(value).map { $0 != .awake } ?? false
+    }
+
+    /// Nil for time in bed and for values this app does not know.
+    static func stage(_ value: Int) -> SleepStage? {
+        switch HKCategoryValueSleepAnalysis(rawValue: value) {
+        case .asleepCore: return .core
+        case .asleepDeep: return .deep
+        case .asleepREM: return .rem
+        case .asleepUnspecified: return .asleep
+        case .awake: return .awake
+        default: return nil
         }
     }
 

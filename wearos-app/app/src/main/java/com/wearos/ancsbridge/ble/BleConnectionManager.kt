@@ -45,8 +45,11 @@ class BleConnectionManager(private val context: Context) {
         private const val TAG = "BleConnectionManager"
         private const val MAX_RECONNECT_DELAY_MS = 30_000L
         private const val INITIAL_RECONNECT_DELAY_MS = 3_000L
+        /** After a loss, the iPhone is most likely still here. */
+        private const val QUICK_RECONNECT_DELAY_MS = 300L
         private const val TARGET_MTU = 512
-        private const val MAX_SERVICE_DISCOVERY_RETRIES = 2
+        private const val INCOMING_HOLD_OFF_MS = 60_000L
+        private const val SERVICE_CHANGE_SETTLE_MS = 1_000L
         private const val PREFS_NAME = "wearbridge"
         private const val KEY_PAIRED_IPHONE = "paired_iphone_address"
 
@@ -87,7 +90,7 @@ class BleConnectionManager(private val context: Context) {
         // Control command bytes on B5 (mirrors HealthTlv.CMD_*; local copies
         // keep the BLE layer decoupled from the health codec).
         private const val CMD_PING_BYTE = 0x04
-        private const val CMD_PONG_BYTE = 0x05
+        internal const val CMD_PONG_BYTE = 0x05
     }
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
@@ -126,6 +129,10 @@ class BleConnectionManager(private val context: Context) {
     private var reconnectJob: Job? = null
     private var reconnectDelay = INITIAL_RECONNECT_DELAY_MS
     private var autoReconnect = true
+    /** This link worked: when it goes, it was lost, not refused. */
+    private var wasLinked = false
+    private var steadyJob: Job? = null
+    private val linkPatience = LinkPatience()
     /** The user chose Disconnect: Bluetooth coming back on must not reconnect. */
     private var userDisconnected = false
     val isUserDisconnected: Boolean get() = userDisconnected
@@ -133,6 +140,7 @@ class BleConnectionManager(private val context: Context) {
     /** Reconnect was asked for again (app opened, Reconnect tapped) without a connect() call. */
     fun allowReconnect() {
         userDisconnected = false
+        discoveryRetries.reset()
     }
 
     // CCCD write queue — must serialize descriptor writes
@@ -166,7 +174,9 @@ class BleConnectionManager(private val context: Context) {
     @Volatile private var pongSinceLastPing = false
     private var missedPongs = 0
 
-    private var serviceDiscoveryRetries = 0
+    private val discoveryRetries = AncsDiscoveryRetries()
+    private val staleServiceList = StaleServiceList()
+    private var serviceChangeJob: Job? = null
     private var notificationSourceChar: BluetoothGattCharacteristic? = null
     private var controlPointChar: BluetoothGattCharacteristic? = null
     private var dataSourceChar: BluetoothGattCharacteristic? = null
@@ -206,6 +216,8 @@ class BleConnectionManager(private val context: Context) {
         isCurrent = { it === gatt },
         onConnected = { gatt ->
             reconnectDelay = INITIAL_RECONNECT_DELAY_MS
+            wasLinked = true
+            linkPatience.reset()
             val displayName = if (isTruncatedBleName(gatt.device.name ?: "")) "iPhone" else (gatt.device.name ?: "iPhone")
             _connectionState.value = ConnectionState.Connecting(displayName)
 
@@ -218,9 +230,12 @@ class BleConnectionManager(private val context: Context) {
             clearCharacteristics()
             gatt.close()
             this.gatt = null
+            steadyJob?.cancel()
+            val lost = wasLinked
+            wasLinked = false
 
             if (autoReconnect && targetDevice != null) {
-                scheduleReconnect()
+                scheduleReconnect(quick = lost)
             }
         },
         onServicesDiscoveredCallback = { gatt, status ->
@@ -242,37 +257,19 @@ class BleConnectionManager(private val context: Context) {
                     _connectionState.value = ConnectionState.Bonding(bondDisplayName)
                     gatt.device.createBond()
                 } else {
-                    // Bonded but ANCS still not visible — retry once, then give up
-                    // (this device may not be an iPhone)
-                    serviceDiscoveryRetries++
-                    if (serviceDiscoveryRetries <= MAX_SERVICE_DISCOVERY_RETRIES) {
-                        Log.w(TAG, "Bonded but ANCS not found, retry $serviceDiscoveryRetries/$MAX_SERVICE_DISCOVERY_RETRIES")
-                        scope.launch {
-                            gatt.disconnect()
-                            delay(2000)
-                            connect(gatt.device, autoReconnect = false)
-                        }
-                    } else {
-                        Log.e(TAG, "ANCS not found after $MAX_SERVICE_DISCOVERY_RETRIES retries — not an iPhone?")
-                        _connectionState.value = ConnectionState.Error("Not an iPhone (no ANCS)")
-                        scope.launch {
-                            gatt.disconnect()
-                            gatt.close()
-                            this@BleConnectionManager.gatt = null
-                        }
-                    }
+                    onAncsMissing(gatt)
                 }
                 return@GattCallback
             }
 
             // ANCS service found — get characteristics
             Log.i(TAG, "ANCS service found!")
-            serviceDiscoveryRetries = 0
 
             // Service rediscovery can replace the characteristic objects on the
             // same link. Refresh handles while keeping existing ANCS subscriptions.
             if (notificationSourceChar != null && dataSourceChar != null) {
                 Log.i(TAG, "ANCS already subscribed, checking companion service")
+                discoveryRetries.reset()
                 notificationSourceChar = ancsService.getCharacteristic(AncsConstants.NOTIFICATION_SOURCE_UUID)
                 controlPointChar = ancsService.getCharacteristic(AncsConstants.CONTROL_POINT_UUID)
                 dataSourceChar = ancsService.getCharacteristic(AncsConstants.DATA_SOURCE_UUID)
@@ -282,6 +279,7 @@ class BleConnectionManager(private val context: Context) {
                 scope.launch {
                     if (this@BleConnectionManager.gatt !== gatt) return@launch
                     readCompanionStatus()
+                    subscribeToCallState()
                     subscribeToHealthControl()
                     subscribeToTools()
                 }
@@ -292,11 +290,14 @@ class BleConnectionManager(private val context: Context) {
             controlPointChar = ancsService.getCharacteristic(AncsConstants.CONTROL_POINT_UUID)
             dataSourceChar = ancsService.getCharacteristic(AncsConstants.DATA_SOURCE_UUID)
 
-            if (notificationSourceChar == null || dataSourceChar == null) {
-                Log.e(TAG, "Missing ANCS characteristics")
-                _connectionState.value = ConnectionState.Error("ANCS characteristics missing")
+            // The list can arrive incomplete while the iPhone rebuilds it. Nothing would ever be
+            // subscribed on this link, so start over like when the whole service is missing.
+            if (!canSubscribe(notificationSourceChar) || !canSubscribe(dataSourceChar)) {
+                Log.e(TAG, "ANCS service is incomplete")
+                onAncsMissing(gatt)
                 return@GattCallback
             }
+            discoveryRetries.reset()
 
             // Subscribe to Data Source FIRST (Apple recommendation),
             // then Notification Source
@@ -315,6 +316,13 @@ class BleConnectionManager(private val context: Context) {
             isWritingDescriptor = false
             if (status != BluetoothGatt.GATT_SUCCESS) {
                 Log.e(TAG, "Descriptor write failed: $status for ${descriptor.characteristic.uuid}")
+                if (descriptor.characteristic.service?.uuid == AncsConstants.COMPANION_SERVICE_UUID &&
+                    staleServiceList.shouldRelink(status)
+                ) {
+                    Log.w(TAG, "The companion service list is out of date, connecting again")
+                    gatt?.disconnect()
+                    return@GattCallback
+                }
                 when (descriptor.characteristic.uuid) {
                     // Without these there is no ANCS session: start over.
                     AncsConstants.DATA_SOURCE_UUID, AncsConstants.NOTIFICATION_SOURCE_UUID -> gatt?.disconnect()
@@ -347,6 +355,7 @@ class BleConnectionManager(private val context: Context) {
                 }
                 AncsConstants.HEALTH_CONTROL_CHARACTERISTIC_UUID -> {
                     Log.i(TAG, "Subscribed to health control — health sync can start")
+                    staleServiceList.onSubscribed()
                     startLinkWatchdog()
                     _healthControlReady.value = true
                 }
@@ -360,8 +369,8 @@ class BleConnectionManager(private val context: Context) {
                         context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
                             .edit().putString(KEY_PAIRED_IPHONE, address).apply()
                     }
-                    // The bonded-but-no-ANCS retry connects with autoReconnect off; a working
-                    // session should reconnect on its own again.
+                    // An incoming link (ReconnectMode.ADVERTISE) attaches with autoReconnect off;
+                    // a working session should reconnect on its own again.
                     if (targetDevice != null) autoReconnect = true
                     // Show initial name (may be truncated BLE name)
                     val deviceName = resolveDeviceName()
@@ -415,35 +424,87 @@ class BleConnectionManager(private val context: Context) {
             } else ams.onCharacteristicChanged(uuid, data)
         },
         onHealthControlChanged = { data ->
-            if (data.isNotEmpty() && data[0].toInt() == CMD_PONG_BYTE) pongSinceLastPing = true
+            if (isPong(data)) pongSinceLastPing = true
             _healthControlEvents.tryEmit(data)
+        },
+        onLinkUpdated = ::holdOnLonger,
+        onServiceListChanged = { link ->
+            // The companion app was opened or restarted after we connected: without a rediscovery
+            // health, tools and call state stay dead until the next link. While pairing, onBonded
+            // already rediscovers. iOS reports removals and additions apart, so let them settle.
+            serviceChangeJob?.cancel()
+            serviceChangeJob = scope.launch {
+                delay(SERVICE_CHANGE_SETTLE_MS)
+                if (bondedGatt() === link && _connectionState.value is ConnectionState.Connected) link.discoverServices()
+            }
         }
     )
 
     /**
-     * Connect to a BLE device (iPhone).
+     * Bonded, but no ANCS. Drops the link and connects again later through [reconnectJob] only:
+     * the GATT is closed here, so onDisconnected never runs for it and cannot schedule a
+     * second reconnect, and a user Disconnect cancels the retry.
      */
-    fun connect(device: BluetoothDevice, autoReconnect: Boolean = true) {
-        // Guard: skip if already connected or connecting to this device
-        val currentState = _connectionState.value
-        if (gatt != null && gatt?.device?.address == device.address &&
-            (currentState is ConnectionState.Connected || currentState is ConnectionState.Connecting)) {
-            Log.d(TAG, "Already connected/connecting to ${device.address}, skipping")
-            return
-        }
+    private fun onAncsMissing(link: BluetoothGatt) {
+        val device = link.device
+        val known = device.address == context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .getString(KEY_PAIRED_IPHONE, null)
+        val retryDelay = discoveryRetries.onAncsMissing(known)
 
         reconnectJob?.cancel()
-        this.autoReconnect = autoReconnect
-        this.userDisconnected = false
-        this.targetDevice = device
-        this.serviceDiscoveryRetries = 0
-
-        _connectionState.value = ConnectionState.Connecting(if (isTruncatedBleName(device.name ?: "")) "iPhone" else (device.name ?: "iPhone"))
-
-        // A new link starts from scratch: stale characteristics would make it skip the ANCS subscription.
+        link.disconnect()
+        link.close()
+        gatt = null
         clearCharacteristics()
-        gatt?.close()
-        gatt = connectGatt(device, autoConnect = false) // faster initial connection
+
+        if (retryDelay == null) {
+            Log.e(TAG, "ANCS not found after ${AncsDiscoveryRetries.MAX_QUICK_RETRIES} retries — not an iPhone?")
+            _connectionState.value = ConnectionState.Error("Not an iPhone (no ANCS)")
+            // In ReconnectMode.ADVERTISE a bonded device keeps linking in: onIncomingLink
+            // ignores it while this runs, instead of failing again every few seconds.
+            if (reconnectsByAdvertising) reconnectJob = scope.launch { delay(INCOMING_HOLD_OFF_MS) }
+            return
+        }
+        Log.w(TAG, "Bonded but ANCS not found, connecting again in ${retryDelay}ms")
+        _connectionState.value = ConnectionState.Disconnected()
+        reconnectJob = scope.launch {
+            delay(retryDelay)
+            // Direct connect: the device was reachable a moment ago. If it fails, onDisconnected
+            // takes over with the normal reconnect (or advertising, in ReconnectMode.ADVERTISE).
+            openLink(device, autoConnect = false)
+        }
+    }
+
+    /**
+     * Connect to a BLE device (iPhone).
+     */
+    fun connect(device: BluetoothDevice) {
+        // Guard: skip if already connected or connecting to this device
+        if (isLinkedTo(device)) {
+            Log.d(TAG, "Already connected/connecting to this device, skipping")
+            return
+        }
+        this.autoReconnect = true
+        this.userDisconnected = false
+        discoveryRetries.reset()
+        openLink(device, autoConnect = false) // faster initial connection
+    }
+
+    /** [ReconnectMode.ADVERTISE]: the bonded iPhone linked in to us; attach the GATT client to that link. */
+    fun onIncomingLink(device: BluetoothDevice) {
+        if (isLinkedTo(device)) {
+            Log.d(TAG, "Already connected/connecting to this device, skipping")
+            return
+        }
+        // In this mode only missing ANCS uses the job. A retry attaches by itself; doing it now
+        // would turn its backoff into a tight loop, as the iPhone comes back right away.
+        if (reconnectJob?.isActive == true) {
+            Log.d(TAG, "ANCS was missing a moment ago, not attaching yet")
+            return
+        }
+        this.autoReconnect = false
+        this.userDisconnected = false
+        openLink(device, autoConnect = false)
     }
 
     /**
@@ -451,24 +512,32 @@ class BleConnectionManager(private val context: Context) {
      */
     fun reconnect(device: BluetoothDevice) {
         // Guard: skip if already connected or connecting to this device
-        val currentState = _connectionState.value
-        if (gatt != null && gatt?.device?.address == device.address &&
-            (currentState is ConnectionState.Connected || currentState is ConnectionState.Connecting)) {
-            Log.d(TAG, "Already connected/connecting to ${device.address}, skipping reconnect")
+        if (isLinkedTo(device)) {
+            Log.d(TAG, "Already connected/connecting to this device, skipping reconnect")
             return
         }
-
-        reconnectJob?.cancel()
-        this.targetDevice = device
         this.autoReconnect = true
         this.userDisconnected = false
-        this.serviceDiscoveryRetries = 0
+        discoveryRetries.reset()
+        openLink(device, autoConnect = true) // chipset whitelist, battery efficient
+    }
+
+    private fun isLinkedTo(device: BluetoothDevice): Boolean {
+        val state = _connectionState.value
+        return gatt != null && gatt?.device?.address == device.address &&
+            (state is ConnectionState.Connected || state is ConnectionState.Connecting)
+    }
+
+    private fun openLink(device: BluetoothDevice, autoConnect: Boolean) {
+        reconnectJob?.cancel()
+        this.targetDevice = device
 
         _connectionState.value = ConnectionState.Connecting(if (isTruncatedBleName(device.name ?: "")) "iPhone" else (device.name ?: "iPhone"))
 
+        // A new link starts from scratch: stale characteristics would make it skip the ANCS subscription.
         clearCharacteristics()
         gatt?.close()
-        gatt = connectGatt(device, autoConnect = true) // chipset whitelist, battery efficient
+        gatt = connectGatt(device, autoConnect)
     }
 
     /**
@@ -589,7 +658,7 @@ class BleConnectionManager(private val context: Context) {
             val name = String(value, Charsets.UTF_8)
             if (name.isNotBlank() && !isTruncatedBleName(name)) {
                 cachedDeviceName = name
-                Log.i(TAG, "GAP Device Name: $name")
+                Log.i(TAG, "GAP Device Name read (${value.size} bytes)")
                 _connectionState.value = ConnectionState.Connected(name)
                 onDeviceNameResolved?.invoke(name)
             }
@@ -600,11 +669,18 @@ class BleConnectionManager(private val context: Context) {
     var onDeviceNameResolved: ((String) -> Unit)? = null
 
     /**
+     * The link, once bonded. Companion data (B2, B4, B5, B7) stays off an unbonded link; when
+     * the bond completes, onBonded rediscovers and the ANCS subscription brings these back.
+     */
+    private fun bondedGatt(): BluetoothGatt? =
+        gatt?.takeIf { it.device.bondState == BluetoothDevice.BOND_BONDED }
+
+    /**
      * Read the companion app's status characteristic to notify the iPhone app
      * that the watch has connected. This triggers didReceiveRead on the iOS side.
      */
     private fun readCompanionStatus() {
-        val gatt = this.gatt ?: return
+        val gatt = bondedGatt() ?: return
         val companionServiceUuid = java.util.UUID.fromString("A0E3D5B1-4C6F-4E8A-9B2D-7F1E3A5C8D0B")
         val statusCharUuid = java.util.UUID.fromString("A0E3D5B2-4C6F-4E8A-9B2D-7F1E3A5C8D0B")
         val service = gatt.getService(companionServiceUuid)
@@ -623,7 +699,7 @@ class BleConnectionManager(private val context: Context) {
 
     private fun subscribeToTools() {
         if (toolsTimedOut) return
-        val channel = gatt?.getService(AncsConstants.COMPANION_SERVICE_UUID)
+        val channel = bondedGatt()?.getService(AncsConstants.COMPANION_SERVICE_UUID)
             ?.getCharacteristic(AncsConstants.TOOLS_UUID)
         if (channel != null) subscribeToCharacteristic(channel) else clearTools()
     }
@@ -643,7 +719,7 @@ class BleConnectionManager(private val context: Context) {
     }
 
     fun subscribeToCallState() {
-        val gatt = this.gatt ?: return
+        val gatt = bondedGatt() ?: return
         val service = gatt.getService(AncsConstants.COMPANION_SERVICE_UUID) ?: run {
             Log.d(TAG, "subscribeToCallState: companion service not found")
             return
@@ -662,7 +738,7 @@ class BleConnectionManager(private val context: Context) {
      */
     fun subscribeToHealthControl() {
         if (_healthControlReady.value) return
-        val gatt = this.gatt ?: return
+        val gatt = bondedGatt() ?: return
         val service = gatt.getService(AncsConstants.COMPANION_SERVICE_UUID) ?: run {
             Log.d(TAG, "subscribeToHealthControl: companion service not found")
             return
@@ -776,22 +852,27 @@ class BleConnectionManager(private val context: Context) {
      * Write quick reply payload to the iPhone companion app via BLE.
      * Format: "callerName|replyMessage"
      */
-    fun writeQuickReply(payload: String) {
+    fun writeQuickReply(payload: String, onResult: (Boolean) -> Unit = {}) {
         val gatt = this.gatt ?: run {
             Log.e(TAG, "writeQuickReply: no GATT connection")
+            onResult(false)
             return
         }
         val service = gatt.getService(AncsConstants.COMPANION_SERVICE_UUID) ?: run {
             Log.e(TAG, "writeQuickReply: companion service not found")
+            onResult(false)
             return
         }
         val char = service.getCharacteristic(AncsConstants.QUICK_REPLY_CHARACTERISTIC_UUID) ?: run {
             Log.e(TAG, "writeQuickReply: quick reply characteristic not found")
+            onResult(false)
             return
         }
         val data = payload.toByteArray(Charsets.UTF_8)
         scope.launch {
-            if (!writeInteractive(char, data)) Log.w(TAG, "Quick reply write failed")
+            val sent = writeInteractive(char, data)
+            if (!sent) Log.w(TAG, "Quick reply write failed")
+            onResult(sent)
         }
     }
 
@@ -869,6 +950,9 @@ class BleConnectionManager(private val context: Context) {
      */
     fun getBondedIPhone(): BluetoothDevice? = bondedIPhone(context)
 
+    private fun canSubscribe(characteristic: BluetoothGattCharacteristic?): Boolean =
+        characteristic?.getDescriptor(AncsConstants.CCCD_UUID) != null
+
     private fun subscribeToCharacteristic(characteristic: BluetoothGattCharacteristic) {
         val gatt = this.gatt ?: return
 
@@ -929,14 +1013,35 @@ class BleConnectionManager(private val context: Context) {
     private val reconnectsByAdvertising: Boolean
         get() = ReconnectMode.get(context) == ReconnectMode.ADVERTISE
 
-    private fun scheduleReconnect() {
+    /**
+     * iOS likes to drop a link after 0.7 s of silence, which Wi-Fi on the same antenna causes all the time.
+     * Asking for the balanced link brings back the 5 s of Android, at about the same interval.
+     */
+    private fun holdOnLonger(link: BluetoothGatt, timeout: Int) {
+        val wait = linkPatience.onUpdate(timeout) ?: return
+        steadyJob?.cancel()
+        steadyJob = scope.launch {
+            delay(wait)
+            if (gatt === link) Log.i(TAG, "Link would drop after ${timeout * 10} ms, asking for longer: ${link.requestConnectionPriority(BluetoothGatt.CONNECTION_PRIORITY_BALANCED)}")
+        }
+    }
+
+    /** [quick]: one direct try right away, up to 30 s. If it fails, the slow search that saves battery goes on. */
+    private fun scheduleReconnect(quick: Boolean = false) {
         if (reconnectsByAdvertising) return
         reconnectJob?.cancel()
         reconnectJob = scope.launch {
+            if (quick) {
+                Log.i(TAG, "Link lost, connecting again now")
+                delay(QUICK_RECONNECT_DELAY_MS)
+                targetDevice?.let { if (!isLinkedTo(it)) openLink(it, autoConnect = false) }
+                return@launch
+            }
             Log.i(TAG, "Scheduling reconnect in ${reconnectDelay}ms")
             delay(reconnectDelay)
             reconnectDelay = (reconnectDelay * 2).coerceAtMost(MAX_RECONNECT_DELAY_MS)
-            targetDevice?.let { reconnect(it) }
+            // Not reconnect(): a missing-ANCS count survives the retries it causes
+            targetDevice?.let { if (!isLinkedTo(it)) openLink(it, autoConnect = true) }
         }
     }
 
@@ -968,3 +1073,7 @@ class BleConnectionManager(private val context: Context) {
         gatt = null
     }
 }
+
+/** PONG is exactly its command byte; anything longer is another message or malformed. */
+internal fun isPong(data: ByteArray): Boolean =
+    data.size == 1 && data[0].toInt() == BleConnectionManager.CMD_PONG_BYTE

@@ -8,6 +8,7 @@ struct ToolsView: View {
     private struct PickerSession: Identifiable { let id: UUID }
     @State private var picker: PickerSession?
     @State private var confirmRevoke = false
+    @State private var routeOpen = false
     @State private var message: String?
 
     let focus: BridgeDestination
@@ -22,23 +23,36 @@ struct ToolsView: View {
 
     var body: some View {
         ScrollViewReader { proxy in
-        Form {
-            Section("Status") {
-                Text(tools.statusText).id(BridgeDestination.tools)
-            }
-
-            trustSection
+        PageForm {
+            if tools.pendingCode != nil { trustSection }
 
             Section {
-                Toggle("Camera capture", isOn: binding(for: .camera, value: tools.grants.camera))
-                Toggle("Find ring", isOn: binding(for: .ring, value: tools.grants.ring))
-                Toggle("Share selected contact", isOn: binding(for: .contacts, value: tools.grants.contacts))
+                Button("Send a route to the watch", systemImage: "map") { routeOpen = true }
             } header: {
-                Text("Permissions")
+                Text("Google Maps")
             } footer: {
-                Text("Keep the camera screen visible. Silent video also requires turning on Allow video each time you open the preview.")
+                Text("Choose where to go here and start it on the watch.")
             }
-            .disabled(tools.trustedPeer == nil)
+
+            Section {
+                if tools.ringing || tools.findingWatch {
+                    Button("Stop", role: .destructive) { tools.stopRinging() }.id(BridgeDestination.find)
+                } else {
+                    Button("Find watch") { tools.findWatch() }
+                        .disabled(findBlocker != nil)
+                        .id(BridgeDestination.find)
+                    if let reason = findBlocker {
+                        Text(reason).font(.footnote).foregroundStyle(Color.quiet)
+                    }
+                }
+                if tools.captureActive {
+                    Button("Cancel capture", role: .destructive) { tools.cancelCapture() }
+                }
+            } header: {
+                Text("Find my watch")
+            } footer: {
+                Text("Alerts stop after 30 seconds.")
+            }
 
             Section {
                 Text(camera.isPreviewOpen ? "Camera open" : camera.isBusy ? "Finishing camera request…" : "Camera closed")
@@ -49,7 +63,7 @@ struct ToolsView: View {
                     Button("Open camera") { camera.open() }
                         .disabled(cameraBlocker != nil)
                     if let reason = cameraBlocker {
-                        Text(reason).font(.footnote).foregroundStyle(.secondary)
+                        Text(reason).font(.footnote).foregroundStyle(Color.quiet)
                     }
                 }
             } header: {
@@ -59,6 +73,10 @@ struct ToolsView: View {
             }
 
             Section {
+                Toggle("Share all contacts", isOn: Binding(get: { tools.shareAll }, set: { tools.setShareAll($0) }))
+                    .id(BridgeDestination.contacts)
+                    .disabled(tools.trustedPeer == nil)
+                if let status = tools.bookStatus { Text(status).font(.footnote).foregroundStyle(Color.quiet) }
                 Button("Choose contact") { picker = PickerSession(id: tools.contactSession) }
                     .disabled(!tools.canShareContacts)
                 if let status = tools.contactStatus { Text(status) }
@@ -70,28 +88,25 @@ struct ToolsView: View {
             } header: {
                 Text("Contacts")
             } footer: {
-                Text("Only contacts you pick are sent. They stay in memory and clear on disconnect.")
+                Text("Share all to call anyone from the watch, or pick only some. The watch keeps them in memory, never on disk.")
             }
 
             Section {
-                if tools.ringing || tools.findingWatch {
-                    Button("Stop", role: .destructive) { tools.stopRinging() }.id(BridgeDestination.find)
-                } else {
-                    Button("Find watch") { tools.findWatch() }
-                        .disabled(findBlocker != nil)
-                        .id(BridgeDestination.find)
-                    if let reason = findBlocker {
-                        Text(reason).font(.footnote).foregroundStyle(.secondary)
-                    }
-                }
-                if tools.captureActive {
-                    Button("Cancel capture", role: .destructive) { tools.cancelCapture() }
-                }
+                Toggle("Camera capture", isOn: binding(for: .camera, value: tools.grants.camera))
+                Toggle("Find ring", isOn: binding(for: .ring, value: tools.grants.ring))
+                Toggle("Share contacts", isOn: binding(for: .contacts, value: tools.grants.contacts))
             } header: {
-                Text("Alerts")
+                Text("Permissions")
             } footer: {
-                Text("Alerts stop after 30 seconds.")
+                Text("Keep the camera screen visible. Silent video also requires turning on Allow video each time you open the preview.")
             }
+            .disabled(tools.trustedPeer == nil)
+
+            Section("Status") {
+                Text(tools.statusText).id(BridgeDestination.tools)
+            }
+
+            if tools.pendingCode == nil { trustSection }
 
             if let message = message {
                 Section { Text(message) }
@@ -118,6 +133,7 @@ struct ToolsView: View {
             if peer == nil { camera.close() }
         }
         .onChange(of: tools.contactSession) { _, _ in picker = nil }
+        .sheet(isPresented: $routeOpen) { RouteView(tools: tools) }
         .sheet(item: $picker) { session in
             ToolContactPicker { name, number in
                 guard session.id == tools.contactSession, session.id == picker?.id else { return }
@@ -161,7 +177,7 @@ struct ToolsView: View {
     /// Plain reason the camera cannot open yet. Nil when the request can be sent.
     private var cameraBlocker: String? {
         if tools.trustedPeer == nil { return "Pair and confirm a watch first." }
-        if !tools.grants.camera { return "Turn on Camera capture above." }
+        if !tools.grants.camera { return "Turn on Camera capture below." }
         if !tools.sessionTrusted { return "The watch session is not active. Reconnect the watch." }
         if camera.isBusy { return "Finishing the previous camera request." }
         return nil
@@ -170,7 +186,7 @@ struct ToolsView: View {
     /// Plain reason Find watch cannot ring yet. Nil when the request can be sent.
     private var findBlocker: String? {
         if tools.trustedPeer == nil { return "Pair and confirm a watch first." }
-        if !tools.grants.ring { return "Turn on Find ring above." }
+        if !tools.grants.ring { return "Turn on Find ring below." }
         if !tools.canFindWatch { return "The watch is not connected or a request is pending." }
         return nil
     }
@@ -237,6 +253,7 @@ struct ToolCameraScreen: View {
                     }
                 }
                 .buttonStyle(.glassProminent)
+                .tint(Color.action)
                 .foregroundStyle(.white)
                 .controlSize(.large)
                 .padding().background(.black.opacity(0.65))

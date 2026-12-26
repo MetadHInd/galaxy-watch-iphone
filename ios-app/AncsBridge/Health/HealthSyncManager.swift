@@ -28,6 +28,7 @@ protocol HealthControlChannel: AnyObject {
 /// - Workouts: header + declared number of HR and GPS chunk records must arrive
 ///   contiguously. Only a complete workout is written and ACKed as a whole.
 ///   Incomplete workouts are never partially flushed.
+/// - Implausible records (HealthRecordValidator) are neither saved nor ACKed.
 final class HealthSyncManager: ObservableObject {
 
     private let logger = Logger(subsystem: "com.wearos.ancsbridge", category: "HealthSyncManager")
@@ -143,6 +144,16 @@ final class HealthSyncManager: ObservableObject {
         writer.requestAuthorization { [weak self] _ in
             DispatchQueue.main.async {
                 self?.refreshAuthorization()
+            }
+        }
+    }
+
+    /// iOS asks only for what it never asked before.
+    func requestAccess(_ done: @escaping () -> Void) {
+        writer.requestAuthorization { [weak self] _ in
+            DispatchQueue.main.async {
+                self?.refreshAuthorization()
+                done()
             }
         }
     }
@@ -267,6 +278,13 @@ final class HealthSyncManager: ObservableObject {
     }
 
 
+    /// While the app is on the screen: the watch sends what it was keeping for its next batch.
+    /// Main queue only. Watches that do not know this only read the time.
+    func askForNewRecords() {
+        guard liveNonce != nil else { return }
+        sendControl(HealthControlCodec.encode(.timeSync(epochMs: currentEpochMs())))
+    }
+
     /// CAPS is answered only after a HELLO in the current session, and only for
     /// protocol version 2. The negotiated mask is bound to this session.
     private func handleCaps(version: UInt16, recordCaps: UInt32) {
@@ -301,8 +319,8 @@ final class HealthSyncManager: ObservableObject {
         guard let nonce = liveNonce else { return }
         let triggers = triggersProvider?(nonce) ?? []
         let encoded = HealthControlCodec.encode(.triggerList(triggers: triggers))
-        guard encoded.count <= 500 else {
-            reportError("Trigger list too large (\(encoded.count) B > 500) — remove some triggers")
+        guard !encoded.isEmpty, encoded.count <= 500 else {
+            reportError("Trigger list too large (over 500 B) — remove some triggers")
             return
         }
         sendControl(encoded)
@@ -339,6 +357,10 @@ final class HealthSyncManager: ObservableObject {
     }
 
     private func handleAppListChunk(chunkIndex: UInt8, isFinal: Bool, entries: [RemoteAppInfo]) {
+        guard isFetchingWatchApps else {
+            logger.info("Ignoring unrequested app list")
+            return
+        }
         switch appListAssembler.feed(chunkIndex: chunkIndex, isFinal: isFinal, entries: entries) {
         case .accumulated:
             logger.debug("App list chunk \(chunkIndex): \(entries.count) entries, more to come")
@@ -346,7 +368,7 @@ final class HealthSyncManager: ObservableObject {
             appListTimeout?.cancel()
             appListTimeout = nil
             isFetchingWatchApps = false
-            reportError("App list chunks arrived out of order — tap refresh to retry")
+            reportError("App list arrived out of order or too large — tap refresh to retry")
         case .complete(let apps):
             appListTimeout?.cancel()
             appListTimeout = nil
@@ -376,6 +398,10 @@ final class HealthSyncManager: ObservableObject {
             guard let self = self else { return }
             guard let nonce = self.installNonce else {
                 self.reportError("Health batch before HELLO — not acked; watch will resend")
+                return
+            }
+            guard self.ackedStore.isAvailable else {
+                self.reportError("Saved record IDs unreadable until the iPhone is unlocked — not acked; watch will resend")
                 return
             }
             self.batchQueue.append(QueuedBatch(session: self.session, nonce: nonce, caps: self.negotiatedCaps, records: records))
@@ -524,6 +550,12 @@ final class HealthSyncManager: ObservableObject {
             advance(run)
             return
         }
+        if let issue = HealthRecordValidator.issue(in: record.payload, now: Date(),
+                                                   maximumDuration: writer.maximumDuration(for: metric)) {
+            reportError("\(metric.label) record \(id) not saved: \(issue.rawValue) — not acked")
+            advance(run)
+            return
+        }
         guard writer.isAuthorized(metric) else {
             reportError("\(metric.label) not allowed — record \(id) retained, continuing")
             advance(run)
@@ -563,11 +595,21 @@ final class HealthSyncManager: ObservableObject {
     /// so a failure leaves nothing pending; the watch resends the stream.
     private func flushWorkout(_ open: PendingWorkout, run: BatchRun) {
         setPending(nil)
+        if let issue = HealthRecordValidator.issue(in: .workoutHeader(open.header), now: Date(),
+                                                   maximumDuration: writer.maximumWorkoutDuration(for: open.header)) {
+            reportError("Workout \(open.headerId) not saved: \(issue.rawValue) — not acked")
+            advance(run)
+            return
+        }
+        let hrSamples = HealthRecordValidator.usableHeartRates(open.hrSamples, in: open.header)
+        let gpsPoints = HealthRecordValidator.usableRoute(open.gpsPoints, in: open.header)
+        let dropped = open.hrSamples.count - hrSamples.count + open.gpsPoints.count - gpsPoints.count
+        if dropped > 0 { logger.warning("Workout saved without \(dropped) implausible samples") }
         // The writer checks permissions after determining which parts still need saving.
         writer.writeWorkout(
             header: open.header,
-            hrSamples: open.hrSamples,
-            gpsPoints: open.gpsPoints,
+            hrSamples: hrSamples,
+            gpsPoints: gpsPoints,
             recordId: open.headerId,
             nonce: run.nonce
         ) { [weak self] ok in

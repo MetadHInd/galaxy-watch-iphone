@@ -97,14 +97,15 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             try {
                 scanner.scanForCompanion().collect { result ->
                     found = true
-                    val name = result.device.name ?: result.device.address
-                    Log.i("MainViewModel", "Found companion: $name rssi=${result.rssi}")
+                    Log.i("MainViewModel", "Found companion: rssi=${result.rssi}")
                     _scanStatus.value = "Found iPhone! Connecting..."
                     stopScan()
                     ReconnectMode.set(getApplication(), ReconnectMode.AUTO_CONNECT)
                     connectToDevice(result.device.address)
                     return@collect
                 }
+            } catch (e: CancellationException) {
+                throw e // stopScan() ends the scan this way, also after finding the iPhone
             } catch (e: Exception) {
                 _scanStatus.value = "Scan error: ${e.message}"
                 _isScanning.value = false
@@ -131,7 +132,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     _scanStatus.value = "iPhone didn't connect.\nTap Pair Without App\nto try again."
                     return@launch
                 }
-                Log.i("MainViewModel", "iPhone linked in: ${device.address}")
+                Log.i("MainViewModel", "iPhone linked in")
                 _scanStatus.value = "iPhone connected!\nAccept the pairing\nrequest on it."
                 ReconnectMode.set(getApplication(), ReconnectMode.ADVERTISE)
                 connectToDevice(device.address)
@@ -231,7 +232,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             .first()
 
         val name = best.device.name ?: best.device.address
-        Log.i("MainViewModel", "Connecting to best Apple device: $name rssi=${best.rssi}")
+        Log.i("MainViewModel", "Connecting to best Apple device: rssi=${best.rssi}")
         _scanStatus.value = "Connecting to $name..."
         connectToDevice(best.device.address)
     }

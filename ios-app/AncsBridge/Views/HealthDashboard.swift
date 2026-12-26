@@ -13,20 +13,25 @@ struct HealthDashboard: View {
         NavigationStack {
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 16) {
+                    HealthAccessCard(health: health)
                     if let watch = directory.selected, let nonce = watch.nonce {
                         InstallationHistory(directory: directory, watch: watch, nonce: nonce, health: health,
                                             selected: selected, refresh: $historyRefresh)
                     } else {
                         ContentUnavailableView("Waiting for a watch", systemImage: "applewatch",
-                            description: Text("Select a watch on Home and reconnect it to link its health history."))
+                            description: Text("Choose your watch on Home and connect it once. Its steps, heart rate and sleep will appear here."))
                     }
-                    Text("Sync status").font(.title2.bold())
                     HealthSyncCard(health: health)
-                    Text("Open Device Status on your watch to check pending records and choose Sync Now. Records awaiting a save expire after 14 days. Battery readings are display only.")
-                    Text("Review write permissions in Health → profile → Apps and Services → WearBridge.")
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text("About these figures").font(.subheadline.bold()).accessibilityAddTraits(.isHeader)
+                        Text("They are the records WearBridge saved in Apple Health for this watch installation. Gaps can happen after a restart or while records wait.")
+                        Text("Distance does not include workouts. The sleep bars count each day from midnight to midnight, so they can differ from last night.")
+                        Text("You can change what WearBridge may save in the Health app: your picture, Apps, WearBridge.")
+                    }
+                    .font(.footnote).foregroundStyle(Color.quiet)
                 }.padding()
             }
-            .background(Color(.systemGroupedBackground))
+            .background(Color.page)
             .navigationTitle("Health")
             .refreshable { health.refreshAuthorization(); historyRefresh = UUID() }
             .privacySensitive()
@@ -35,8 +40,8 @@ struct HealthDashboard: View {
         .id(directory.selected?.nonce)
         .overlay {
             if scene != .active {
-                Color(.systemBackground).ignoresSafeArea()
-                    .overlay { Label("Health", systemImage: "heart.fill").foregroundStyle(.secondary) }
+                Color.page.ignoresSafeArea()
+                    .overlay { Label("Health", systemImage: "heart.fill").foregroundStyle(Color.quiet) }
             }
         }
     }
@@ -66,30 +71,40 @@ private struct InstallationHistory: View {
 
     var body: some View {
         let request = Request(range: range, refresh: refresh, active: selected && scene == .active)
-        VStack(alignment: .leading, spacing: 14) {
-            HStack {
-                Label(watch.title, systemImage: "applewatch").font(.headline)
-                Spacer()
-                if loading { ProgressView().accessibilityLabel("Updating history") }
-                Button { refresh = UUID() } label: { Label("Refresh", systemImage: "arrow.clockwise") }
-                    .disabled(loading)
-            }
-            Text("Only records saved to Apple Health by WearBridge for this watch installation. Gaps can occur after restarts or while sync is pending.")
-                .font(.footnote).foregroundStyle(.secondary)
-            if let data = snapshot, data.range == range {
-                today(data)
-            }
-            Text("History").font(.title2.bold())
-            Picker("Date range", selection: $range) {
-                ForEach(HistoryRange.allCases, id: \.self) { Text($0.rawValue).tag($0) }
-            }.pickerStyle(.segmented)
-            if let data = snapshot, data.range == range {
-                trend(data)
-                workouts(data)
-                Text("Updated \(data.interval.end.formatted(date: .abbreviated, time: .shortened))")
-                    .font(.footnote).foregroundStyle(.secondary)
+        VStack(alignment: .leading, spacing: 16) {
+            header
+            if let data = snapshot {
+                TodayCard(directory: directory, watch: watch, data: data)
+                HeartCard(data: data)
+                SleepCard(data: data)
             } else if failed {
-                Text("Couldn’t load history. Unlock your iPhone and try Refresh.")
+                VStack(alignment: .leading, spacing: 12) {
+                    Label("Couldn’t load your history", systemImage: "lock.fill").font(.headline)
+                    Text("Unlock your iPhone and try again.").font(.subheadline).foregroundStyle(Color.quiet)
+                    Button { refresh = UUID() } label: { Text("Try again").frame(maxWidth: .infinity) }
+                        .buttonStyle(.borderedProminent).tint(Color.action).controlSize(.large)
+                }
+                .homeCard()
+            } else {
+                ProgressView("Reading Apple Health…").frame(maxWidth: .infinity, minHeight: 240)
+            }
+            if !failed {
+                VStack(alignment: .leading, spacing: 14) {
+                    Text(range.title).font(.title2.bold()).accessibilityAddTraits(.isHeader)
+                    Picker("Date range", selection: $range) {
+                        ForEach(HistoryRange.allCases, id: \.self) { Text($0.rawValue).tag($0) }
+                    }
+                    .pickerStyle(.segmented)
+                    if let data = snapshot, data.range == range {
+                        TrendCard(data: data, goals: watch.goals ?? [:], metric: $metric, selectedDate: $selectedDate)
+                    } else {
+                        ProgressView().frame(maxWidth: .infinity, minHeight: 240)
+                            .accessibilityLabel("Reading \(range.rawValue)")
+                    }
+                }
+                if let data = snapshot, data.range == range {
+                    WorkoutsSection(data: data, watch: watch, nonce: nonce, directory: directory)
+                }
             }
         }
         .onReceive(NotificationCenter.default.publisher(for: UIApplication.significantTimeChangeNotification)) { _ in
@@ -130,204 +145,355 @@ private struct InstallationHistory: View {
         }
     }
 
-    private func today(_ data: HistorySnapshot) -> some View {
-        VStack(alignment: .leading, spacing: 14) {
-            HStack {
-                Text("Today").font(.title2.bold())
-                Spacer()
-                NavigationLink("Edit goals") { GoalEditor(directory: directory, watch: watch) }
+    private var header: some View {
+        HStack(spacing: 12) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text("Today").font(.title2.bold()).accessibilityAddTraits(.isHeader)
+                Text(snapshot.map { "\(watch.title), updated \($0.interval.end.formatted(date: .omitted, time: .shortened))" } ?? watch.title)
+                    .font(.footnote).foregroundStyle(Color.quiet)
             }
-            ForEach(HistorySnapshot.chartMetrics, id: \.self) { item in
-                let value = data.today[item]
-                VStack(alignment: .leading, spacing: 5) {
-                    LabeledContent(item.label, value: value.map(item.format) ?? empty(item, data))
-                    if let target = watch.goals?[item.rawValue], target > 0 {
-                        if let value {
-                            ProgressView(value: min(1, value / Double(target))).tint(.teal)
-                                .accessibilityLabel("\(item.label) goal")
-                        }
-                        Text("Daily goal: \(item.format(Double(target)))").font(.caption).foregroundStyle(.secondary)
-                    }
-                }
-            }
-            Divider()
-            if let reading = data.latestHeartRate {
-                LabeledContent("Latest heart rate", value: HistoryMetric.heartRate.format(reading.value))
-                Text("Measured \(reading.start.formatted(date: .abbreviated, time: .shortened))")
-                    .font(.footnote).foregroundStyle(.secondary)
+            Spacer()
+            if loading {
+                ProgressView().frame(width: 44, height: 44).accessibilityLabel("Updating history")
             } else {
-                LabeledContent("Heart rate · 24 hours", value: empty(.heartRate, data))
-            }
-            Text("Sleep counts measured core, deep and REM time since local midnight. Passive distance excludes workout samples.")
-                .font(.footnote).foregroundStyle(.secondary)
-        }.historyCard()
-    }
-
-    private func trend(_ data: HistorySnapshot) -> some View {
-        let buckets = data.trends[metric] ?? []
-        let monthly = data.range == .year
-        let values = buckets.compactMap(\.value)
-        let axisEnd = Calendar.current.dateInterval(of: monthly ? .month : .day, for: data.interval.end)?.end ?? data.interval.end
-        let picked = selectedDate.flatMap { date in
-            buckets.first { Calendar.current.isDate($0.date, equalTo: date, toGranularity: monthly ? .month : .day) }
-        }
-        return VStack(alignment: .leading, spacing: 12) {
-            Picker("Metric", selection: $metric) {
-                ForEach(HistorySnapshot.chartMetrics, id: \.self) { Text($0.label).tag($0) }
-            }.pickerStyle(.menu)
-            if values.isEmpty {
-                Text(empty(metric, data)).foregroundStyle(.secondary)
-            } else {
-                Text("\(monthly ? "Monthly" : "Daily") totals · \(metric.unit)").font(.subheadline.bold())
-                if let picked, let value = picked.value {
-                    Text("\(period(picked.date, monthly: monthly)): \(metric.format(value))")
-                        .font(.subheadline.monospacedDigit())
-                } else {
-                    Text("Drag across the chart to read a value.").font(.caption).foregroundStyle(.secondary)
+                Button { refresh = UUID() } label: {
+                    Image(systemName: "arrow.clockwise").font(.headline).foregroundStyle(Color.onTint)
+                        .frame(width: 44, height: 44).background(Hue.teal.fill, in: Circle())
                 }
-                Chart(buckets) { bucket in
-                    if let value = bucket.value {
-                        BarMark(x: .value("Period", bucket.date, unit: monthly ? .month : .day),
-                                y: .value(metric.unit, value))
-                            .foregroundStyle(picked?.id == bucket.id ? Color.teal : Color.teal.opacity(0.55))
-                            .accessibilityLabel(period(bucket.date, monthly: monthly))
-                            .accessibilityValue(metric.format(value))
-                    }
-                }
-                .chartXSelection(value: $selectedDate)
-                .chartXScale(domain: data.interval.start...axisEnd)
-                .chartXAxis { AxisMarks(values: .automatic(desiredCount: 4)) }
-                .frame(height: 170)
-                .accessibilityElement(children: .contain)
-                .accessibilityLabel("\(metric.label) chart. Drag to read values, or use the list below.")
-                Text("\(metric.format(values.reduce(0, +))) across \(values.count) of \(buckets.count) \(monthly ? "months" : "days") with data. The current period is incomplete.")
-                    .font(.footnote).foregroundStyle(.secondary)
-                DisclosureGroup("Show values") {
-                    ForEach(buckets.reversed()) { bucket in
-                        LabeledContent(period(bucket.date, monthly: monthly), value: bucket.value.map(metric.format) ?? "No data")
-                    }
-                }
-            }
-        }.historyCard()
-    }
-
-    private func workouts(_ data: HistorySnapshot) -> some View {
-        VStack(alignment: .leading, spacing: 12) {
-            Text("Workouts").font(.title2.bold())
-            if data.workouts.isEmpty { Text(empty(.workouts, data)).foregroundStyle(.secondary) }
-            ForEach(data.workouts.prefix(5)) { workout in workoutLink(workout) }
-            if data.workouts.count > 5 {
-                NavigationLink("All \(data.workouts.count) workouts") {
-                    List(data.workouts) { workoutLink($0) }.navigationTitle("Workouts")
-                }
-            }
-        }.historyCard()
-    }
-
-    private func workoutLink(_ workout: HistoryWorkout) -> some View {
-        NavigationLink {
-            List {
-                Section("WearBridge · \(watch.title)") {
-                    LabeledContent("Started", value: workout.start.formatted())
-                    LabeledContent("Ended", value: workout.end.formatted())
-                    LabeledContent("Duration", value: Duration.seconds(workout.duration).formatted(.time(pattern: .hourMinuteSecond)))
-                    LabeledContent("Active energy", value: workout.activeKcal.map { "\($0.formatted(.number.precision(.fractionLength(0...1)))) kcal" } ?? "Unavailable")
-                    LabeledContent("Distance", value: workout.meters.map(HistoryMetric.meters.format) ?? "Unavailable")
-                }
-                Section {
-                    NavigationLink {
-                        WorkoutRouteView(workout: workout, nonce: nonce, directory: directory)
-                    } label: { Label("View saved route", systemImage: "map") }
-                } footer: {
-                    Text("Loads the saved GPS track only when opened. No live location required.")
-                }
-                Text("Only saved workout statistics are shown. Walking, running and hiking distance may be recorded separately as passive distance.")
-            }.navigationTitle(workout.title)
-        } label: {
-            HStack {
-                VStack(alignment: .leading) {
-                    Text(workout.title).font(.headline)
-                    Text(workout.start.formatted()).font(.caption).foregroundStyle(.secondary)
-                }
-                Spacer()
-                Image(systemName: "chevron.right").accessibilityHidden(true)
+                .buttonStyle(.plain)
+                .accessibilityLabel("Refresh")
             }
         }
-    }
-
-    private func period(_ date: Date, monthly: Bool) -> String {
-        monthly ? date.formatted(.dateTime.month().year()) : date.formatted(date: .abbreviated, time: .omitted)
-    }
-
-    private func empty(_ item: HistoryMetric, _ data: HistorySnapshot) -> String {
-        data.unavailable.contains(item) ? "Unavailable · try refreshing" : "No synced data"
     }
 }
 
-private struct GoalEditor: View {
-    @ObservedObject var directory: WatchDirectory
-    let watch: WatchDirectory.Watch
-    @Environment(\.dismiss) private var dismiss
-    @State private var targets: [HistoryMetric: String]
-    private let metrics: [HistoryMetric] = [.steps, .flights, .meters]
+private extension HistoryRange {
+    var title: String {
+        switch self {
+        case .week: "Your week"
+        case .month: "Your month"
+        case .year: "Your year"
+        }
+    }
+}
 
-    init(directory: WatchDirectory, watch: WatchDirectory.Watch) {
-        self.directory = directory
-        self.watch = watch
-        _targets = State(initialValue: Dictionary(uniqueKeysWithValues: metrics.map {
-            ($0, watch.goals?[$0.rawValue].map(String.init) ?? "")
-        }))
+// MARK: - Bars
+
+/// One figure over time: soft bars, the goal as a line, today in full color.
+private struct TrendCard: View {
+    let data: HistorySnapshot
+    let goals: [String: Int]
+    @Binding var metric: HistoryMetric
+    @Binding var selectedDate: Date?
+
+    private var monthly: Bool { data.range == .year }
+    private var unit: Calendar.Component { monthly ? .month : .day }
+    private var buckets: [HistoryBucket] { data.trends[metric] ?? [] }
+    /// Daily goals say nothing about a whole month.
+    private var goal: Int? { monthly ? nil : goals[metric.rawValue] }
+    /// The bar that was tapped, or the current one.
+    private var index: Int? {
+        selectedDate.flatMap { date in
+            buckets.firstIndex { Calendar.current.isDate($0.date, equalTo: date, toGranularity: unit) }
+        } ?? buckets.indices.last
     }
 
     var body: some View {
-        Form {
-            Section {
-                ForEach(metrics, id: \.self) { metric in
-                    LabeledContent(metric.unit) {
-                        TextField("Off", text: Binding(get: { targets[metric] ?? "" }, set: { targets[metric] = $0 }))
-                            .accessibilityLabel(metric.unit).keyboardType(.numberPad).multilineTextAlignment(.trailing)
+        let summary = TrendSummary(buckets, goal: goal)
+        VStack(alignment: .leading, spacing: 14) {
+            choices
+            if summary.measured == 0 {
+                let unreadable = data.unavailable.contains(metric)
+                Text(unreadable ? "Locked" : metric.format(0)).font(.system(.largeTitle, design: .rounded).bold())
+                Text(unreadable ? metric.advice(unavailable: true)
+                     : "Nothing measured in these \(data.range.rawValue). Wear the watch and keep it near the iPhone.")
+                    .font(.subheadline).foregroundStyle(Color.quiet)
+            } else {
+                if let index { reading(index) }
+                chart
+                facts(summary)
+                DisclosureGroup("Show every \(monthly ? "month" : "day")") {
+                    ForEach(buckets.reversed()) { bucket in
+                        LabeledContent(period(bucket.date), value: metric.format(bucket.value ?? 0)
+                            + (bucket.value == nil ? ", not measured" : ""))
+                            .font(.subheadline).padding(.vertical, 2)
                     }
                 }
-            } header: { Text(watch.title) } footer: {
-                Text("Enter a whole number from 1 to 100,000. Leave a field empty to turn off that goal. Goals are saved on this iPhone for this watch.")
+                .font(.subheadline.bold()).tint(metric.hue.accent)
             }
         }
-        .navigationTitle("Daily goals")
-        .toolbar {
-            ToolbarItem(placement: .confirmationAction) {
-                Button("Save") {
-                    for metric in metrics {
-                        directory.setGoal(Int(targets[metric] ?? ""), for: metric, watch: watch.id)
+        .homeCard()
+        .sensoryFeedback(.selection, trigger: selectedDate)
+    }
+
+    private var choices: some View {
+        ScrollView(.horizontal) {
+            HStack(spacing: 8) {
+                ForEach(HistorySnapshot.chartMetrics, id: \.self) { item in
+                    Button { metric = item } label: {
+                        Label(item.short, systemImage: item.image)
+                            .font(.subheadline.bold())
+                            .padding(.horizontal, 12).frame(minHeight: 44)
+                            .foregroundStyle(item == metric ? Color.onTint : Color.quiet)
+                            .background(item == metric ? item.hue.fill : Color.page, in: Capsule())
                     }
-                    dismiss()
-                }.disabled(targets.values.contains { !$0.isEmpty && !(1...100_000).contains(Int($0) ?? 0) })
+                    .buttonStyle(.plain)
+                    .accessibilityAddTraits(item == metric ? .isSelected : [])
+                }
+            }
+        }
+        .scrollIndicators(.hidden)
+    }
+
+    /// The exact figure of one bar, with arrows for who cannot hit a thin one.
+    private func reading(_ index: Int) -> some View {
+        let bucket = buckets[index]
+        return HStack {
+            arrow("chevron.left", "Previous", to: index - 1)
+            VStack(spacing: 2) {
+                Text(metric.written(bucket.value ?? 0))
+                    .font(.system(.title, design: .rounded).bold().monospacedDigit())
+                    .minimumScaleFactor(0.6)
+                Text(period(bucket.date) + (bucket.value == nil ? ", nothing measured" : ""))
+                    .font(.subheadline).foregroundStyle(Color.quiet)
+            }
+            .multilineTextAlignment(.center)
+            .frame(maxWidth: .infinity)
+            .accessibilityElement(children: .combine)
+            arrow("chevron.right", "Next", to: index + 1)
+        }
+    }
+
+    private func arrow(_ image: String, _ name: String, to index: Int) -> some View {
+        Button { selectedDate = buckets[index].date } label: {
+            Image(systemName: image).font(.headline).foregroundStyle(metric.hue.accent).frame(width: 44, height: 44)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .disabled(!buckets.indices.contains(index))
+        .opacity(buckets.indices.contains(index) ? 1 : 0.3)
+        .accessibilityLabel("\(name) \(monthly ? "month" : "day")")
+    }
+
+    private var chart: some View {
+        let end = Calendar.current.dateInterval(of: unit, for: data.interval.end)?.end ?? data.interval.end
+        // Kilometers and hours read better than meters on an axis
+        let scale = metric == .meters ? 0.001 : 1
+        let chosen = index.map { buckets[$0].id }, now = buckets.last?.id
+        let pigment = Color(hex: metric.hue.pigment)
+        return Chart {
+            ForEach(buckets) { bucket in
+                if let value = bucket.value {
+                    BarMark(x: .value("Period", bucket.date, unit: unit), y: .value(metric.short, value * scale), width: .ratio(0.72))
+                        .cornerRadius(5)
+                        .foregroundStyle(bucket.id == chosen ? metric.hue.accent : pigment.opacity(bucket.id == now ? 1 : 0.5))
+                        .accessibilityLabel(period(bucket.date))
+                        .accessibilityValue(metric.written(value))
+                }
+            }
+            if let goal {
+                RuleMark(y: .value("Goal", Double(goal) * scale))
+                    .lineStyle(StrokeStyle(lineWidth: 1.5, dash: [5, 4]))
+                    .foregroundStyle(Color.quiet)
+                    .annotation(position: .top, alignment: .leading, spacing: 2) {
+                        Text("Goal \(metric.format(Double(goal)))").font(.caption).foregroundStyle(Color.quiet)
+                    }
+            }
+        }
+        .chartXSelection(value: $selectedDate)
+        // A tap stays chosen, and scrolling the page over the bars still works
+        .chartGesture { chart in SpatialTapGesture().onEnded { chart.selectXValue(at: $0.location.x) } }
+        .chartXScale(domain: data.interval.start...end)
+        .chartXAxis {
+            switch data.range {
+            case .week: AxisMarks(values: .stride(by: .day)) { _ in AxisValueLabel(format: .dateTime.weekday(.abbreviated), centered: true) }
+            case .month: AxisMarks(values: .stride(by: .day, count: 7)) { _ in AxisValueLabel(format: .dateTime.month(.abbreviated).day()) }
+            case .year: AxisMarks(values: .stride(by: .month)) { _ in AxisValueLabel(format: .dateTime.month(.narrow), centered: true) }
+            }
+        }
+        .chartYAxis {
+            AxisMarks(values: .automatic(desiredCount: 3)) { _ in
+                AxisGridLine().foregroundStyle(Color.quiet.opacity(0.2))
+                AxisValueLabel()
+            }
+        }
+        .frame(height: 180)
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel("\(metric.short) by \(monthly ? "month" : "day")")
+    }
+
+    private func facts(_ summary: TrendSummary) -> some View {
+        let one = monthly ? "month" : "day"
+        return VStack(alignment: .leading, spacing: 4) {
+            if let average = summary.average {
+                Text("\(metric.written(average.rounded(for: metric))) on an average \(one)").font(.subheadline.bold())
+            }
+            if goal != nil {
+                Label("Goal reached on \(summary.reached) of \(summary.periods) days", systemImage: "target").font(.subheadline)
+            }
+            Text("\(metric.written(summary.total)) in total. Measured on \(summary.measured) of \(summary.periods) \(one)s, and this \(one) is not over. The average leaves out this \(one) and those without data.")
+                .font(.footnote).foregroundStyle(Color.quiet)
+        }
+    }
+
+    private func period(_ date: Date) -> String {
+        if monthly { return date.formatted(.dateTime.month(.wide).year()) }
+        if Calendar.current.isDateInToday(date) { return "Today" }
+        return date.formatted(.dateTime.weekday(.wide).month(.abbreviated).day())
+    }
+}
+
+private extension Double {
+    /// An average of steps or floors is written without decimals.
+    func rounded(for metric: HistoryMetric) -> Double { [.steps, .flights].contains(metric) ? rounded() : self }
+}
+
+// MARK: - Workouts
+
+private struct WorkoutsSection: View {
+    let data: HistorySnapshot
+    let watch: WatchDirectory.Watch
+    let nonce: UInt32
+    @ObservedObject var directory: WatchDirectory
+    private static let shown = 5
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text("Workouts").font(.title2.bold()).accessibilityAddTraits(.isHeader)
+                Text("\(data.workouts.count) in \(data.range.rawValue)").font(.footnote).foregroundStyle(Color.quiet)
+            }
+            if data.workouts.isEmpty {
+                Label {
+                    Text(HistoryMetric.workouts.advice(unavailable: data.unavailable.contains(.workouts)))
+                        .font(.subheadline).foregroundStyle(Color.quiet)
+                } icon: { Image(systemName: "figure.run").foregroundStyle(Hue.teal.accent) }
+                .homeCard()
+            }
+            ForEach(data.workouts.prefix(Self.shown)) { card($0) }
+            if data.workouts.count > Self.shown {
+                NavigationLink {
+                    ScrollView {
+                        LazyVStack(spacing: 12) { ForEach(data.workouts) { card($0) } }.padding()
+                    }
+                    .background(Color.page)
+                    .navigationTitle("Workouts")
+                } label: { Text("All \(data.workouts.count) workouts").frame(maxWidth: .infinity) }
+                .buttonStyle(.bordered).controlSize(.large).tint(Hue.teal.accent)
             }
         }
     }
-}
 
-private extension HistoryMetric {
-    var unit: String {
-        switch self {
-        case .meters: return "Meters"
-        case .sleep: return "Hours"
-        default: return label
-        }
-    }
-
-    func format(_ value: Double) -> String {
-        switch self {
-        case .meters: return "\(value.formatted(.number.precision(.fractionLength(0...2)))) m"
-        case .sleep: return Duration.seconds(value * 3600).formatted(.units(allowed: [.hours, .minutes], width: .abbreviated))
-        case .heartRate: return "\(value.formatted()) bpm"
-        default: return value.formatted()
-        }
+    private func card(_ workout: HistoryWorkout) -> some View {
+        WorkoutCard(workout: workout, watch: watch, nonce: nonce, directory: directory)
     }
 }
 
-private extension View {
-    func historyCard() -> some View {
-        frame(maxWidth: .infinity, alignment: .leading).padding()
-            .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 16))
+private extension HistoryWorkout {
+    var image: String {
+        switch title {
+        case "Running": "figure.run"
+        case "Walking": "figure.walk"
+        case "Cycling": "figure.outdoor.cycle"
+        case "Swimming": "figure.pool.swim"
+        case "Hiking": "figure.hiking"
+        case "Yoga": "figure.yoga"
+        case "Strength training": "figure.strengthtraining.traditional"
+        case "Rowing": "figure.rower"
+        case "Elliptical": "figure.elliptical"
+        case "Dance": "figure.dance"
+        default: "figure.mixed.cardio"
+        }
+    }
+
+    var length: String { Duration.seconds(duration).formatted(.units(allowed: [.hours, .minutes, .seconds], width: .narrow, maximumUnitCount: 2)) }
+    var distance: String? { meters.map(HistoryMetric.meters.format) }
+    var energy: String? { activeKcal.map { "\($0.formatted(.number.precision(.fractionLength(0)))) kcal" } }
+}
+
+/// The route on top when there is one, then what it was and how it went.
+private struct WorkoutCard: View {
+    let workout: HistoryWorkout
+    let watch: WatchDirectory.Watch
+    let nonce: UInt32
+    @ObservedObject var directory: WatchDirectory
+
+    var body: some View {
+        NavigationLink {
+            WorkoutDetail(workout: workout, watch: watch, nonce: nonce, directory: directory)
+        } label: {
+            VStack(spacing: 0) {
+                RoutePreview(workout: workout, nonce: nonce, height: 140)
+                HStack(spacing: 12) {
+                    Image(systemName: workout.image).font(.title3).foregroundStyle(Color.onTint)
+                        .frame(width: 44, height: 44).background(Hue.teal.fill, in: Circle())
+                        .accessibilityHidden(true)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(workout.title).font(.headline)
+                        Text([workout.length, workout.distance, workout.energy].compactMap { $0 }.joined(separator: " · "))
+                            .font(.subheadline.monospacedDigit())
+                        Text(workout.start.formatted(date: .abbreviated, time: .shortened)).font(.footnote).foregroundStyle(Color.quiet)
+                    }
+                    .multilineTextAlignment(.leading)
+                    Spacer(minLength: 0)
+                    Image(systemName: "chevron.right").foregroundStyle(Color.quiet).accessibilityHidden(true)
+                }
+                .padding()
+            }
+            .background(Color.card)
+            .clipShape(RoundedRectangle(cornerRadius: 16))
+            .contentShape(RoundedRectangle(cornerRadius: 16))
+        }
+        .buttonStyle(.plain)
+    }
+}
+
+private struct WorkoutDetail: View {
+    let workout: HistoryWorkout
+    let watch: WatchDirectory.Watch
+    let nonce: UInt32
+    @ObservedObject var directory: WatchDirectory
+    @ScaledMetric(relativeTo: .title2) private var column = 140.0
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 16) {
+                RoutePreview(workout: workout, nonce: nonce, height: 220)
+                    .clipShape(RoundedRectangle(cornerRadius: 16))
+                NavigationLink {
+                    WorkoutRouteView(workout: workout, nonce: nonce, directory: directory)
+                } label: { Label("View saved route", systemImage: "map").frame(maxWidth: .infinity) }
+                .buttonStyle(.borderedProminent).tint(Color.action).controlSize(.large)
+                LazyVGrid(columns: [GridItem(.adaptive(minimum: column), spacing: 12)], spacing: 12) {
+                    tile("Duration", Duration.seconds(workout.duration).formatted(.time(pattern: .hourMinuteSecond)), "stopwatch", .teal)
+                    tile("Distance", workout.distance, zero: HistoryMetric.meters.format(0), HistoryMetric.meters.image, .blue)
+                    tile("Active energy", workout.energy, zero: "0 kcal", "flame.fill", .coral)
+                }
+                VStack(spacing: 10) {
+                    LabeledContent("Started", value: workout.start.formatted(date: .abbreviated, time: .shortened))
+                    LabeledContent("Ended", value: workout.end.formatted(date: .abbreviated, time: .shortened))
+                    LabeledContent("Watch", value: watch.title)
+                }
+                .homeCard()
+                Text("Only what the watch saved. Walking, running and hiking distance may also count in your distance of the day. The route is drawn on this iPhone, without a street map and without your live location.")
+                    .font(.footnote).foregroundStyle(Color.quiet)
+            }
+            .padding()
+        }
+        .background(Color.page)
+        .navigationTitle(workout.title)
+    }
+
+    private func tile(_ name: String, _ value: String?, zero: String = "0", _ image: String, _ hue: Hue) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Label(name, systemImage: image).font(.subheadline)
+            Text(value ?? zero).font(.system(.title2, design: .rounded).bold().monospacedDigit())
+            if value == nil { Text("Not recorded").font(.footnote) }
+        }
+        .foregroundStyle(Color.onTint)
+        .frame(maxWidth: .infinity, minHeight: 72, alignment: .topLeading)
+        .padding()
+        .background(hue.fill, in: RoundedRectangle(cornerRadius: 16))
+        .accessibilityElement(children: .combine)
     }
 }

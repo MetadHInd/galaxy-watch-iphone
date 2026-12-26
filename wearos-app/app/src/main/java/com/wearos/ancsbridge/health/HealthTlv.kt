@@ -29,6 +29,8 @@ object HealthTlv {
     const val SLEEP_DEEP = 2
     const val SLEEP_REM = 3
     const val SLEEP_IN_BED = 4
+    /** Asleep, with no stage measured. */
+    const val SLEEP_UNSPECIFIED = 5
 
     // Workout activities (contract value table); unmapped → OTHER
     const val ACTIVITY_RUNNING = 0

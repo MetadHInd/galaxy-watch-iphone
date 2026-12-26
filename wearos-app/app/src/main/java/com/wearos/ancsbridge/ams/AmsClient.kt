@@ -134,7 +134,7 @@ class AmsClient(
         val entity = data[0].toInt() and 0xFF
         val attribute = data[1].toInt() and 0xFF
         val value = String(data, 3, data.size - 3, Charsets.UTF_8)
-        Log.d(TAG, "Entity update: entity=$entity attr=$attribute flags=${data[2]} value=\"$value\"")
+        Log.d(TAG, "Entity update: entity=$entity attr=$attribute flags=${data[2]} (${data.size - 3} bytes)")
 
         val now = SystemClock.elapsedRealtime()
         _state.update { current -> (current ?: AmsState()).withEntityUpdate(entity, attribute, value, now) }
@@ -152,19 +152,19 @@ internal fun AmsState.withEntityUpdate(entity: Int, attribute: Int, value: Strin
             AmsConstants.TRACK_ATTR_ARTIST -> copy(artist = value)
             AmsConstants.TRACK_ATTR_ALBUM -> copy(album = value)
             AmsConstants.TRACK_ATTR_TITLE -> copy(title = value)
-            AmsConstants.TRACK_ATTR_DURATION -> copy(durationSec = value.toFloatOrNull() ?: 0f)
+            AmsConstants.TRACK_ATTR_DURATION -> copy(durationSec = value.toFiniteFloatOrNull() ?: 0f)
             else -> this
         }
         AmsConstants.ENTITY_PLAYER -> when (attribute) {
             AmsConstants.PLAYER_ATTR_NAME -> copy(playerName = value)
-            AmsConstants.PLAYER_ATTR_VOLUME -> copy(volume = value.toFloatOrNull() ?: volume)
+            AmsConstants.PLAYER_ATTR_VOLUME -> copy(volume = value.toFiniteFloatOrNull()?.coerceIn(0f, 1f) ?: volume)
             AmsConstants.PLAYER_ATTR_PLAYBACK_INFO -> {
                 // "PlaybackState,PlaybackRate,ElapsedTime"; any field may be empty
                 val parts = value.split(',')
                 copy(
                     playbackState = parts.getOrNull(0)?.toIntOrNull() ?: AmsConstants.PLAYBACK_PAUSED,
-                    playbackRate = parts.getOrNull(1)?.toFloatOrNull() ?: 0f,
-                    elapsedSec = parts.getOrNull(2)?.toFloatOrNull() ?: 0f,
+                    playbackRate = parts.getOrNull(1)?.toFiniteFloatOrNull() ?: 0f,
+                    elapsedSec = parts.getOrNull(2)?.toFiniteFloatOrNull() ?: 0f,
                     elapsedAt = now
                 )
             }
@@ -172,3 +172,6 @@ internal fun AmsState.withEntityUpdate(entity: Int, attribute: Int, value: Strin
         }
         else -> this
     }
+
+/** "NaN", "Infinity" and overflowing values parse as floats, but are not usable numbers. */
+private fun String.toFiniteFloatOrNull(): Float? = toFloatOrNull()?.takeIf { it.isFinite() }

@@ -1,16 +1,14 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- The Room sequence and install nonce belong to exactly one installation. -->
+<!-- The Room sequence and install nonce belong to exactly one installation, and the
+     preferences hold app lists and device addresses. allowBackup="false" does not stop
+     device-to-device transfers on Android 12+, so exclude both domains whole. -->
 <data-extraction-rules>
     <cloud-backup>
-        <exclude domain="sharedpref" path="call_reply_settings.xml" />
-        <exclude domain="sharedpref" path="notification_settings.xml" />
-        <exclude domain="database" path="health_bridge.db" />
-        <exclude domain="sharedpref" path="health_bridge.xml" />
+        <exclude domain="database" path="./" />
+        <exclude domain="sharedpref" path="./" />
     </cloud-backup>
     <device-transfer>
-        <exclude domain="sharedpref" path="call_reply_settings.xml" />
-        <exclude domain="sharedpref" path="notification_settings.xml" />
-        <exclude domain="database" path="health_bridge.db" />
-        <exclude domain="sharedpref" path="health_bridge.xml" />
+        <exclude domain="database" path="./" />
+        <exclude domain="sharedpref" path="./" />
     </device-transfer>
 </data-extraction-rules>

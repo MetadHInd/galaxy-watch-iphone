@@ -13,7 +13,7 @@ struct AddWatchView: View {
 
     var body: some View {
         NavigationStack {
-            List {
+            PageList {
                 Section("1 · Make this iPhone discoverable") {
                     if manager.bluetoothState == .unauthorized {
                         Link("Allow Bluetooth in app settings", destination: URL(string: UIApplication.openSettingsURLString)!)
@@ -26,7 +26,7 @@ struct AddWatchView: View {
                     }
                 }
                 Section("2 · Connect from your watch") {
-                    Text("Open WearBridge on the watch. Tap Pair iPhone → Start scanning, then accept the pairing request. Already paired? Tap Reconnect.")
+                    Text("Open WearBridge on the watch. Tap Pair, then Start scanning, and accept the pairing request. Already paired? Tap Connect.")
                     if manager.subscribers.contains(where: { !manager.directory.allows($0) }) {
                         NavigationLink("Choose watch and compare codes") {
                             WatchManagementView(manager: manager)

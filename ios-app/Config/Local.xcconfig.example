@@ -2,3 +2,7 @@
 // WatchStatus uses the same team and appends .status to this bundle ID.
 DEVELOPMENT_TEAM[sdk=iphoneos*] = YOUR_TEAM_ID
 WEARBRIDGE_BUNDLE_ID[sdk=iphoneos*] = com.example.wearbridge
+// Optional: a Google Maps Platform key with Maps SDK for iOS. Without it the map is Apple's.
+WEARBRIDGE_GOOGLE_MAPS_KEY =
+// Optional: a key with Places API (New). Without it the search is Apple's.
+WEARBRIDGE_GOOGLE_PLACES_KEY =

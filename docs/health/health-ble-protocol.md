@@ -44,7 +44,7 @@ payload = [u64 record_id] type_specific_fields
 
 ### Value tables
 
-Sleep stage: `0` awake · `1` light (=asleepCore) · `2` deep (=asleepDeep) · `3` REM · `4` in bed.
+Sleep stage: `0` awake · `1` light (=asleepCore) · `2` deep (=asleepDeep) · `3` REM · `4` in bed · `5` asleep, no stage measured (=asleepUnspecified).
 
 Workout activity: `0` running · `1` walking · `2` cycling · `3` swimming · `4` strength · `5` yoga · `6` hiking · `7` elliptical · `8` rowing · `9` HIIT · `10` dance · `11` boxing · `12` pilates · `13` gymnastics · `14` golf · `15` tennis · `16` basketball · `17` soccer · `18` rugby · `19` cricket · `20` skiing · `21` snowboarding · `22` skating · `23` climbing · other = `255` (watch maps unknown ExerciseTypes to 255, iOS maps 255+anything-unknown to `.other`).
 
@@ -125,6 +125,10 @@ Validate both apps from the same revision. Test mixed versions separately in eac
   updates. A replay gets another ACK without another save. The old high-water mark
   cannot prove individual saves and is ignored. HealthKit sync identifiers include
   the installation nonce, record ID and any subsample suffix.
+- **Implausible records are never saved or ACKed** (`HealthRecordValidator`): heart rate outside
+  20 to 300, start at 0, end before start, more than 10 minutes in the future, longer than HealthKit
+  allows for the type, or counts beyond a loose per-second ceiling. The rest of the batch continues.
+  Bad heart rate or GPS samples inside a workout are dropped and the workout is still saved.
 - **Failed IDs stay queued.** Any record whose save fails is not ACKed and remains
   in the watch's Room queue. Other records in the same batch may still be ACKed.
 - **Workouts.** Assemble all chunks before writing. A zero-count header is complete.
@@ -142,8 +146,11 @@ Validate both apps from the same revision. Test mixed versions separately in eac
 - **Retry sweep.** Un-ACKed records are retried on a sweep. Backoff starts at
   **30 s** and doubles up to a **15 min** cap; resets when outstanding work clears.
 - **Manual sync.** The watch coalesces repeated requests during a sweep into one follow-up sweep. Reset the sent flags at its start. Keep the negotiated mask and exact-ID ACK rules. Pending count includes all buffered rows, even when held or awaiting ACK. A phone battery-display update or duplicate ACK cannot advance the Health save timestamp.
-- **Flush cadence.** Send after negotiation or fallback, 20 collector signals, or a
-  **120 s** timer from the first pending signal. TIME_SYNC is informational.
+- **Flush cadence.** Send after negotiation or fallback, 100 collector signals, or a
+  **300 s** timer from the first pending signal. Opening the watch app or a TIME_SYNC
+  closes the pending steps bucket and sends at once. The iPhone sends TIME_SYNC after
+  HELLO, when its app comes to the front and every 120 s while it stays there. The time
+  in it is informational. A watch from an earlier build ignores the request.
 - **Ping cadence.** PING every **180 s** (see Link watchdog).
 
 ### New imports (Health Connect / Health Services sources)
@@ -154,7 +161,9 @@ Validate both apps from the same revision. Test mixed versions separately in eac
   **suppressed** in favour of passive motion records, to avoid double counting.
   Only cycling and swimming workouts carry distance. Passive distance is mapped
   to walking/running; attribution needs physical verification during other exercise.
-- **Sleep:** **actual sleep stages only** (SLEEP tag 3 from measured stage data).
+- **Sleep:** measured stages from Health Connect (SLEEP tag 3). Watches without it send
+  one stage `5` record per span in which Health Services reported the ASLEEP state,
+  from falling asleep to waking up. Spans under 5 minutes or over 16 hours are dropped.
   No inferred stages; SLEEP_SUMMARY (tag 4) is not produced from inference.
 - **Routes:** only routes already available to the app are imported. No new route
   fetches are performed for import.
@@ -199,7 +208,7 @@ This matrix records the Galaxy Health integration checks for app sources at `189
 | 6 | Dedupe | Repeated batch creates no duplicate HealthKit samples | XCTest + simulator | Mock passed; real store not run |
 | 7 | Workouts | Wait for chunks; header-only workout; route retry | XCTest | Mock passed |
 | 8 | Retry | Lost ACK and delayed flush | JVM unit | Passed |
-| 9 | Timing | Flush ≤120 s; PING 180 s; zombie teardown after 2 misses | Device | not run |
+| 9 | Timing | Flush ≤300 s, at once with either app open; PING 180 s; zombie teardown after 2 misses | Device | not run |
 | 10 | Imports | Active energy only; walking/running/hiking distance suppressed | JVM + device | Energy mapping passed; device not run |
 | 11 | Sleep | Stage records only; no SLEEP_SUMMARY inference | JVM | Stage mapping passed |
 | 12 | Counters | Restart and midnight rebaseline; decreasing totals ignored | JVM + device | JVM passed; device not run |

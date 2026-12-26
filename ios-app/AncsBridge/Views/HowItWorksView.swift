@@ -9,7 +9,7 @@ struct HowItWorksView: View {
                 VStack(spacing: 8) {
                     Image(systemName: "antenna.radiowaves.left.and.right.circle.fill")
                         .font(.system(size: 50))
-                        .foregroundColor(.blue)
+                        .foregroundStyle(Hue.blue.accent)
                     Text("How WearBridge Works")
                         .font(.title2)
                         .fontWeight(.bold)
@@ -30,7 +30,7 @@ struct HowItWorksView: View {
                     number: 2,
                     icon: "bell.badge",
                     title: "ANCS Takes Over",
-                    description: "iOS has a built-in service called ANCS (Apple Notification Center Service). Once bonded, your iPhone automatically shares all notifications with the watch over BLE — no cloud, no relay server."
+                    description: "iOS has a built-in service called ANCS (Apple Notification Center Service). Once bonded, your iPhone automatically shares all notifications with the watch over BLE. No cloud, no relay server."
                 )
 
                 stepCard(
@@ -58,21 +58,21 @@ struct HowItWorksView: View {
                 VStack(alignment: .leading, spacing: 8) {
                     Label("Privacy First", systemImage: "lock.shield.fill")
                         .font(.headline)
-                        .foregroundColor(.green)
+                        .foregroundStyle(Hue.green.accent)
 
-                    Text("Everything stays between your iPhone and watch over a direct Bluetooth connection. No data is sent to any server, cloud, or third party. The companion app is optional — ANCS works at the iOS system level once devices are bonded.")
+                    Text("Everything stays between your iPhone and watch over a direct Bluetooth connection. Only the route screen uses the internet, to find places. The companion app is optional: ANCS works at the iOS system level once devices are bonded.")
                         .font(.subheadline)
-                        .foregroundColor(.secondary)
+                        .foregroundStyle(Color.quiet)
                 }
                 .padding()
-                .background(Color.green.opacity(0.08))
+                .background(Color.card)
                 .cornerRadius(12)
 
                 // Technical details
                 VStack(alignment: .leading, spacing: 8) {
                     Label("Technical Details", systemImage: "wrench.and.screwdriver")
                         .font(.headline)
-                        .foregroundColor(.orange)
+                        .foregroundStyle(Hue.amber.accent)
 
                     VStack(alignment: .leading, spacing: 6) {
                         detailRow("Protocol", "Apple ANCS over BLE GATT")
@@ -84,11 +84,12 @@ struct HowItWorksView: View {
                     }
                 }
                 .padding()
-                .background(Color.orange.opacity(0.08))
+                .background(Color.card)
                 .cornerRadius(12)
             }
             .padding()
         }
+        .page()
         .navigationTitle("How it Works")
         .navigationBarTitleDisplayMode(.inline)
     }
@@ -97,11 +98,11 @@ struct HowItWorksView: View {
         HStack(alignment: .top, spacing: 14) {
             ZStack {
                 Circle()
-                    .fill(Color.blue.opacity(0.15))
+                    .fill(Color.card)
                     .frame(width: 40, height: 40)
                 Image(systemName: icon)
                     .font(.system(size: 18))
-                    .foregroundColor(.blue)
+                    .foregroundStyle(Hue.blue.accent)
             }
 
             VStack(alignment: .leading, spacing: 4) {
@@ -110,7 +111,7 @@ struct HowItWorksView: View {
                     .fontWeight(.semibold)
                 Text(description)
                     .font(.subheadline)
-                    .foregroundColor(.secondary)
+                    .foregroundStyle(Color.quiet)
                     .fixedSize(horizontal: false, vertical: true)
             }
         }
@@ -120,7 +121,7 @@ struct HowItWorksView: View {
         HStack {
             Text(label)
                 .font(.caption)
-                .foregroundColor(.secondary)
+                .foregroundStyle(Color.quiet)
             Spacer()
             Text(value)
                 .font(.caption)

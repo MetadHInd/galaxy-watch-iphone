@@ -176,10 +176,10 @@ final class HealthHistoryTests: XCTestCase {
     }
 
     func testOnlyMeasuredAsleepStagesContribute() {
-        for stage in [HKCategoryValueSleepAnalysis.asleepCore, .asleepDeep, .asleepREM] {
+        for stage in [HKCategoryValueSleepAnalysis.asleepCore, .asleepDeep, .asleepREM, .asleepUnspecified] {
             XCTAssertTrue(HealthHistoryReader.isSleepStage(stage.rawValue))
         }
-        for stage in [HKCategoryValueSleepAnalysis.inBed, .awake, .asleepUnspecified] {
+        for stage in [HKCategoryValueSleepAnalysis.inBed, .awake] {
             XCTAssertFalse(HealthHistoryReader.isSleepStage(stage.rawValue))
         }
         XCTAssertFalse(HealthHistoryReader.isSleepStage(255))

@@ -18,15 +18,16 @@ import java.nio.ByteOrder
  *   [1-4]  NotificationUID (uint32 LE)
  *   [5+]   Attribute tuples: [AttrID(1)] [Length(2 LE)] [Data(Length bytes)]
  *
- * Response format for GetAppAttributes (Command 1):
- *   [0]    CommandID = 0x01
- *   [1+]   AppIdentifier (null-terminated UTF-8)
- *   [n+]   Attribute tuples: [AttrID(1)] [Length(2 LE)] [Data(Length bytes)]
+ * Only the response to the pending request is parsed. Anything else (no request pending,
+ * another UID, another command) is discarded without losing the pending request.
  */
 class DataSourceAssembler {
 
     companion object {
         private const val TAG = "DataSourceAssembler"
+
+        /** Seven attributes of at most 255 bytes fit well below this. */
+        private const val MAX_RESPONSE_BYTES = 4096
     }
 
     private enum class State {
@@ -37,9 +38,13 @@ class DataSourceAssembler {
 
     private var state = State.IDLE
     private val buffer = ByteArrayOutputStream()
-    private var commandId: Int = -1
     private var notificationUid: Long = 0
-    private var headerParsed = false
+
+    /** How the pending response must start: CommandID + NotificationUID (uint32 LE). */
+    private var expectedHeader = ByteArray(0)
+
+    /** Bytes received for the pending response, header included. */
+    private var responseBytes = 0
 
     // Parsed attributes
     private val attributes = mutableMapOf<Int, String>()
@@ -73,7 +78,13 @@ class DataSourceAssembler {
         flags: Int
     ) {
         reset()
+        // Without attributes there is nothing to wait for: stay idle instead of completing empty
+        if (requestedAttributes.isEmpty()) return
         notificationUid = uid
+        expectedHeader = byteArrayOf(
+            AncsConstants.COMMAND_GET_NOTIFICATION_ATTRIBUTES.toByte(),
+            uid.toByte(), (uid shr 8).toByte(), (uid shr 16).toByte(), (uid shr 24).toByte()
+        )
         expectedAttributes = requestedAttributes
         categoryId = category
         eventFlags = flags
@@ -86,49 +97,41 @@ class DataSourceAssembler {
      * @return A completed AncsNotification if all attributes have been parsed, null otherwise.
      */
     fun onDataReceived(data: ByteArray): AncsNotification? {
-        if (state == State.IDLE) {
-            // Unexpected data — start fresh header parse
-            state = State.READING_HEADER
-            headerParsed = false
+        if (state == State.IDLE) return null // Nothing requested, or a late response
+
+        if (state == State.READING_HEADER && !matchesHeader(buffer.toByteArray() + data)) {
+            // Late response to an earlier request. A response always starts its own packet,
+            // so keep only this one, and only if it can start the expected response.
+            Log.d(TAG, "Discarding unexpected data (${data.size} bytes)")
+            buffer.reset()
+            responseBytes = 0
+            if (!matchesHeader(data)) return null
+        }
+
+        responseBytes += data.size
+        if (responseBytes > MAX_RESPONSE_BYTES) {
+            Log.w(TAG, "Response too long, dropped uid=$notificationUid")
+            reset()
+            return null
         }
 
         buffer.write(data)
         return tryParse()
     }
 
+    /** True while [bytes] can be the beginning of the expected response. */
+    private fun matchesHeader(bytes: ByteArray): Boolean =
+        (0 until minOf(bytes.size, expectedHeader.size)).all { bytes[it] == expectedHeader[it] }
+
     private fun tryParse(): AncsNotification? {
         val bytes = buffer.toByteArray()
         var offset = 0
 
-        // Parse header if not yet done
-        if (!headerParsed) {
-            if (bytes.isEmpty()) return null
-
-            commandId = bytes[0].toInt() and 0xFF
-            offset = 1
-
-            when (commandId) {
-                AncsConstants.COMMAND_GET_NOTIFICATION_ATTRIBUTES -> {
-                    if (bytes.size < 5) return null // Need at least CommandID + UID
-                    notificationUid = readUInt32LE(bytes, 1)
-                    offset = 5
-                    headerParsed = true
-                    state = State.READING_ATTRIBUTES
-                }
-                AncsConstants.COMMAND_GET_APP_ATTRIBUTES -> {
-                    // Read null-terminated app identifier
-                    val nullIndex = bytes.indexOf(0.toByte(), fromIndex = 1)
-                    if (nullIndex == -1) return null // Haven't received full app ID yet
-                    offset = nullIndex + 1
-                    headerParsed = true
-                    state = State.READING_ATTRIBUTES
-                }
-                else -> {
-                    Log.w(TAG, "Unknown command ID: $commandId")
-                    reset()
-                    return null
-                }
-            }
+        // The header was already checked against the pending request
+        if (state == State.READING_HEADER) {
+            if (bytes.size < expectedHeader.size) return null // Need CommandID + UID
+            offset = expectedHeader.size
+            state = State.READING_ATTRIBUTES
         }
 
         // Parse attribute tuples
@@ -164,7 +167,7 @@ class DataSourceAssembler {
                 // Attribute complete
                 val value = currentAttrData.toString(Charsets.UTF_8.name())
                 attributes[currentAttrId] = value
-                Log.d(TAG, "Attribute $currentAttrId = \"$value\" (${currentAttrLength} bytes)")
+                Log.d(TAG, "Attribute $currentAttrId (${currentAttrLength} bytes)")
 
                 currentAttrId = -1
                 currentAttrLength = -1
@@ -213,31 +216,17 @@ class DataSourceAssembler {
         }
     }
 
-    private fun readUInt32LE(data: ByteArray, offset: Int): Long {
-        return ((data[offset].toLong() and 0xFF)) or
-                ((data[offset + 1].toLong() and 0xFF) shl 8) or
-                ((data[offset + 2].toLong() and 0xFF) shl 16) or
-                ((data[offset + 3].toLong() and 0xFF) shl 24)
-    }
-
     private fun readUInt16LE(data: ByteArray, offset: Int): Int {
         return (data[offset].toInt() and 0xFF) or
                 ((data[offset + 1].toInt() and 0xFF) shl 8)
     }
 
-    private fun ByteArray.indexOf(byte: Byte, fromIndex: Int = 0): Int {
-        for (i in fromIndex until size) {
-            if (this[i] == byte) return i
-        }
-        return -1
-    }
-
     fun reset() {
         state = State.IDLE
         buffer.reset()
-        commandId = -1
         notificationUid = 0
-        headerParsed = false
+        expectedHeader = ByteArray(0)
+        responseBytes = 0
         attributes.clear()
         expectedAttributes = emptyList()
         currentAttrIndex = 0

@@ -1,96 +1,54 @@
 import SwiftUI
 
-/// Compact health-bridge status card: last sync, records written, per-type
-/// counts and the last error (if any).
+/// What the watch saved in Apple Health: the last time, how many, of which kind, and what went wrong.
 struct HealthSyncCard: View {
     @ObservedObject var health: HealthSyncManager
     @Environment(\.scenePhase) private var scenePhase
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            HStack(spacing: 10) {
-                Image(systemName: health.isHealthKitAuthorized ? "heart.circle.fill" : "heart.slash.circle")
-                    .font(.title3)
-                    .foregroundColor(health.isHealthKitAuthorized ? .pink : .secondary)
-
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("Watch → Apple Health")
-                        .font(.body)
-                        .fontWeight(.medium)
-                    Text(health.isHealthKitAuthorized ? (health.deniedMetrics.isEmpty ? "All writes allowed" : "Partial write access") : "No HealthKit write access")
-                        .font(.caption)
-                        .foregroundColor(health.isHealthKitAuthorized ? .secondary : .orange)
+            CardTitle(text: "From your watch to Apple Health", image: "arrow.triangle.2.circlepath", hue: .teal)
+            VStack(alignment: .leading, spacing: 4) {
+                // Counts the minutes while the screen is open
+                TimelineView(.everyMinute) { _ in
+                    Text(health.lastSync.map { "Saved " + Self.relativeFormatter.localizedString(for: $0, relativeTo: Date()) } ?? "0 saves yet")
+                        .font(.system(.title2, design: .rounded).bold())
                 }
-
-                Spacer()
-
-                if health.pendingWorkout {
-                    Text("Receiving workout")
-                        .font(.caption2)
-                        .foregroundColor(.blue)
-                        .padding(.horizontal, 8)
-                        .padding(.vertical, 4)
-                        .background(Color.blue.opacity(0.1))
-                        .cornerRadius(8)
-                }
+                Text(health.lastSync == nil
+                     ? "Keep the watch near the iPhone, or sync now from the watch."
+                     : "\(health.recordsWritten) \(health.recordsWritten == 1 ? "record" : "records") since the app opened.")
+                    .font(.subheadline).foregroundStyle(Color.quiet)
             }
-
-            HStack(spacing: 16) {
-                statTile(value: health.lastSync.map { Self.relativeFormatter.localizedString(for: $0, relativeTo: Date()) } ?? "—",
-                         label: "Last Health save")
-                statTile(value: "\(health.recordsWritten)", label: "Saves this session")
+            if health.pendingWorkout {
+                Label("Receiving a workout. Keep the watch near.", systemImage: "figure.run")
+                    .font(.subheadline).foregroundStyle(Hue.blue.accent)
             }
-
+            if let error = health.lastError {
+                Label(error, systemImage: "exclamationmark.triangle.fill")
+                    .font(.subheadline).foregroundStyle(Hue.rose.accent)
+            }
             if !health.perTypeCounts.isEmpty {
                 VStack(alignment: .leading, spacing: 6) {
-                    Text("Written by type")
-                        .font(.caption)
-                        .foregroundColor(.secondary)
-                    ForEach(health.perTypeCounts.sorted(by: { $0.value > $1.value }), id: \.key) { entry in
-                        HStack {
-                            Text(Self.typeLabel(entry.key))
-                                .font(.caption)
-                            Spacer()
-                            Text("\(entry.value)")
-                                .font(.caption.monospacedDigit())
-                                .foregroundColor(.secondary)
-                        }
+                    Text("Saved by type").font(.subheadline.bold())
+                    ForEach(health.perTypeCounts.sorted { ($1.value, $0.key) < ($0.value, $1.key) }, id: \.key) { entry in
+                        LabeledContent(Self.typeLabel(entry.key)) { Text("\(entry.value)").monospacedDigit() }
+                            .font(.subheadline)
                     }
                 }
-                .padding(.top, 2)
             }
-
-            if !health.deniedMetrics.isEmpty {
-                Text("Not allowed: " + health.deniedMetrics.map(\.label).joined(separator: ", "))
-                    .font(.caption)
-                    .foregroundColor(.orange)
-            }
-
-            if let error = health.lastError {
-                Text(error)
-                    .font(.caption)
-                    .foregroundColor(.red)
-                    .lineLimit(2)
-            }
+            Divider()
+            Label {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Sync now").font(.subheadline.bold())
+                    Text("On the watch, open Device Status. It shows the records still waiting and the Sync Now button. They wait up to 14 days.")
+                        .font(.subheadline).foregroundStyle(Color.quiet)
+                }
+            } icon: { Image(systemName: "applewatch").foregroundStyle(Hue.teal.accent) }
         }
-        .padding(16)
-        .background(Color(.secondarySystemGroupedBackground))
-        .cornerRadius(12)
+        .homeCard()
         .onChange(of: scenePhase) { _, phase in
             if phase == .active { health.refreshAuthorization() }
         }
-    }
-
-    private func statTile(value: String, label: String) -> some View {
-        VStack(alignment: .leading, spacing: 2) {
-            Text(value)
-                .font(.subheadline.monospacedDigit())
-                .fontWeight(.semibold)
-            Text(label)
-                .font(.caption2)
-                .foregroundColor(.secondary)
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     private static let relativeFormatter: RelativeDateTimeFormatter = {
@@ -111,6 +69,44 @@ struct HealthSyncCard: View {
         case "workoutHeader", "workoutHrStream", "workoutGps": return "Workout data"
         case "battery": return "Battery"
         default: return key
+        }
+    }
+}
+
+/// Shown only while something cannot be saved in Apple Health.
+struct HealthAccessCard: View {
+    @ObservedObject var health: HealthSyncManager
+    /// iOS asks once. After that only the Health app can change it.
+    @State private var asked = false
+    @State private var asking = false
+    @Environment(\.openURL) private var openURL
+
+    var body: some View {
+        if !health.deniedMetrics.isEmpty {
+            VStack(alignment: .leading, spacing: 12) {
+                CardTitle(text: health.isHealthKitAuthorized ? "Some data cannot be saved" : "Let your watch fill this screen",
+                          image: "heart.text.clipboard", hue: .rose)
+                Text(health.isHealthKitAuthorized
+                     ? "Not allowed yet: \(health.deniedMetrics.map(\.label).joined(separator: ", "))."
+                     : "WearBridge needs your permission to save what the watch measures in Apple Health.")
+                    .font(.subheadline)
+                Button {
+                    asking = true
+                    health.requestAccess { asking = false; asked = true }
+                } label: {
+                    Text(asking ? "Asking…" : "Allow in Apple Health").frame(maxWidth: .infinity)
+                }
+                .buttonStyle(.borderedProminent).tint(Color.action).controlSize(.large).disabled(asking)
+                if asked {
+                    Text("iOS will not ask twice. In the Health app, tap your picture, Apps, WearBridge, and turn everything on.")
+                        .font(.footnote).foregroundStyle(Color.quiet)
+                    Button("Open the Health app") {
+                        if let url = URL(string: "x-apple-health://") { openURL(url) }
+                    }
+                    .frame(minHeight: 44)
+                }
+            }
+            .homeCard()
         }
     }
 }

@@ -36,6 +36,9 @@ class HealthSyncManager(
 
     private var active: HealthTransfer? = null
 
+    /** The iPhone app is on the screen and wants the newest records. Set before [start]. */
+    var onPhoneAsks: () -> Unit = {}
+
     fun start() {
         scope.launch {
             ble.healthControlReady.collectLatest { ready ->
@@ -61,6 +64,7 @@ class HealthSyncManager(
                                 catch (_: HealthTlv.CodecException) { return@collect }
                                 if (message is HealthTlv.ControlMessage.Ack) transfer.ack(message.recordIds)
                                 if (message is HealthTlv.ControlMessage.CapsReply) transfer.capsReply(message)
+                                if (message is HealthTlv.ControlMessage.TimeSync) onPhoneAsks()
                             }
                         }
                         transfer.run()
@@ -75,6 +79,11 @@ class HealthSyncManager(
 
     fun onRecordsAvailable() {
         scope.launch { active?.signal() }
+    }
+
+    /** Sends what is waiting without the usual delay. Main-thread only. */
+    fun sendNow() {
+        active?.sendNow()
     }
 
     /**
@@ -150,6 +159,9 @@ internal class HealthTransfer(
 
     companion object {
         private const val CAPS_TIMEOUT_MS = 5_000L
+        /** Background batching. Room keeps every record meanwhile, and [sendNow] skips the wait. */
+        internal const val FLUSH_DELAY_MS = 300_000L
+        internal const val FLUSH_SIGNALS = 100
         private const val WORKOUT_MASK = 0x70L // tags 5..7 → bits 4..6
     }
 
@@ -164,16 +176,21 @@ internal class HealthTransfer(
         wake.trySend(Unit)
     }
 
+    /** Main-confined. New rows only: rows waiting for an ACK keep their own retry. */
+    fun sendNow() {
+        wake.trySend(Unit)
+    }
+
     fun signal() {
         val now = SystemClock.elapsedRealtime()
         if (signals++ == 0) {
             firstSignal = now
             flush = scope.launch {
-                delay(120_000)
+                delay(FLUSH_DELAY_MS)
                 wake.trySend(Unit)
             }
         }
-        if (PumpPolicy.shouldPump(signals, firstSignal, now, 20, 120_000)) wake.trySend(Unit)
+        if (PumpPolicy.shouldPump(signals, firstSignal, now, FLUSH_SIGNALS, FLUSH_DELAY_MS)) wake.trySend(Unit)
     }
 
     suspend fun ack(ids: List<Long>) {

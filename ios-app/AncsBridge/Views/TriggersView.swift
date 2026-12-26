@@ -10,14 +10,14 @@ struct TriggersView: View {
     @State private var lastOutcomeText: String?
 
     var body: some View {
-        List {
+        PageList {
             Section {
                 if viewModel.peripheralManager.settingsStore.selectedInstallNonce == nil {
                     Text("Connect your watch to set up triggers for this installation.")
                 } else if viewModel.peripheralManager.settingsStore.remoteTriggers.isEmpty {
                     Text("No triggers yet. Add one to launch a watch app or open a link from this phone.")
                         .font(.footnote)
-                        .foregroundColor(.secondary)
+                        .foregroundStyle(Color.quiet)
                 }
                 ForEach(viewModel.peripheralManager.settingsStore.remoteTriggers, id: \.index) { trigger in
                     Button {
@@ -37,7 +37,7 @@ struct TriggersView: View {
                 Section {
                     Text(lastOutcomeText)
                         .font(.footnote)
-                        .foregroundColor(.secondary)
+                        .foregroundStyle(Color.quiet)
                 }
             }
         }
@@ -114,11 +114,11 @@ private struct TriggerRowLabel: View {
                     .multilineTextAlignment(.leading)
                 Text(trigger.kind == 0 ? "Launch app" : "Open link")
                     .font(.caption)
-                    .foregroundColor(.secondary)
+                    .foregroundStyle(Color.quiet)
             }
         } icon: {
             Image(systemName: trigger.kind == 0 ? "app.badge" : "link")
-                .foregroundColor(.orange)
+                .foregroundStyle(Hue.amber.accent)
         }
     }
 }
@@ -152,7 +152,7 @@ private struct AddTriggerView: View {
 
     var body: some View {
         NavigationStack {
-            Form {
+            PageForm {
                 Picker("Type", selection: $kind) {
                     Text("Launch watch app").tag(UInt8(0))
                     Text("Open deep link (URI)").tag(UInt8(1))
@@ -170,7 +170,7 @@ private struct AddTriggerView: View {
                     Section {
                         Text("The watch opens this URI with the app that handles it.")
                             .font(.footnote)
-                            .foregroundColor(.secondary)
+                            .foregroundStyle(Color.quiet)
                     }
                 }
             }
@@ -202,7 +202,7 @@ private struct AddTriggerView: View {
                 if sortedApps.isEmpty {
                     Text("No watch app list yet. Tap the ↻ button with the watch connected, or enter the package manually.")
                         .font(.footnote)
-                        .foregroundColor(.secondary)
+                        .foregroundStyle(Color.quiet)
                 } else {
                     ForEach(filteredApps, id: \.packageName) { app in
                         Button {
@@ -215,17 +215,17 @@ private struct AddTriggerView: View {
                                         .foregroundColor(.primary)
                                     Text(app.packageName)
                                         .font(.caption)
-                                        .foregroundColor(.secondary)
+                                        .foregroundStyle(Color.quiet)
                                     if app.standalone {
                                         Label("Works without phone", systemImage: "checkmark.seal")
                                             .font(.caption2)
-                                            .foregroundColor(.green)
+                                            .foregroundStyle(Hue.green.accent)
                                     }
                                 }
                                 Spacer()
                                 if payload == app.packageName {
                                     Image(systemName: "checkmark")
-                                        .foregroundColor(.orange)
+                                        .foregroundStyle(Hue.amber.accent)
                                 }
                             }
                         }
@@ -239,7 +239,7 @@ private struct AddTriggerView: View {
                 if let cachedAt, !manualEntry {
                     Text("Fetched \(Self.relativeTime(cachedAt)) ago")
                         .font(.footnote)
-                        .foregroundColor(.secondary)
+                        .foregroundStyle(Color.quiet)
                 }
                 Spacer()
                 Button {
@@ -259,11 +259,11 @@ private struct AddTriggerView: View {
             if !isWatchConnected {
                 Text("Watch not connected — refresh needs the bridge link up.")
                     .font(.footnote)
-                    .foregroundColor(.secondary)
+                    .foregroundStyle(Color.quiet)
             } else if !sortedApps.isEmpty {
                 Text("Apps marked “Works without phone” run on the watch alone. Others need their own Android phone app connected — e.g. Baby Daybook needs its Android app; Spotify works alone.")
                     .font(.footnote)
-                    .foregroundColor(.secondary)
+                    .foregroundStyle(Color.quiet)
             }
         }
     }

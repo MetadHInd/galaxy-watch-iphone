@@ -43,6 +43,10 @@ final class WatchDirectory: ObservableObject {
         } else {
             state = State()
         }
+        #if DEBUG
+        // Names the chosen watch from the Mac: devicectl device process launch --environment-variables
+        if let name = ProcessInfo.processInfo.environment["WEARBRIDGE_WATCH_NAME"], let active { rename(active, to: name) }
+        #endif
     }
 
     private func save(_ next: State) {

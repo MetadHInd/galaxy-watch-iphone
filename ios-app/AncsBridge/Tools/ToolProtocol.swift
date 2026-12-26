@@ -18,6 +18,23 @@ enum ToolOp: UInt8 {
     case flash = 19
     case videoStart = 20
     case videoStop = 21
+    case bookStart = 22
+    case bookData = 23
+    case route = 24
+    case bookNext = 25
+    case watchTemperature = 26
+    case infoAsk = 27
+    case weather = 28
+    case agenda = 29
+    case watchAltitude = 30
+    case photoAsk = 31
+    case photo = 32
+    case guide = 33
+    case guideEnd = 34
+    case guideView = 35
+    case mapAsk = 36
+    case mapTile = 37
+    case watchCharge = 38
 }
 
 /// Optional camera extensions have their own state frame so v1 watches can

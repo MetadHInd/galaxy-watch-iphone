@@ -42,7 +42,7 @@ class BleScanner(private val context: Context) {
 
         val callback = object : ScanCallback() {
             override fun onScanResult(callbackType: Int, result: ScanResult) {
-                Log.i(TAG, "Found companion: ${result.device.name ?: result.device.address} rssi=${result.rssi}")
+                Log.i(TAG, "Found companion: rssi=${result.rssi}")
                 trySend(result)
             }
 
@@ -81,7 +81,7 @@ class BleScanner(private val context: Context) {
 
         val callback = object : ScanCallback() {
             override fun onScanResult(callbackType: Int, result: ScanResult) {
-                Log.d(TAG, "Found device: ${result.device.name ?: result.device.address}")
+                Log.d(TAG, "Found device: rssi=${result.rssi}")
                 trySend(result)
             }
 

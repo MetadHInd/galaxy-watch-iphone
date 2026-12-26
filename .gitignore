@@ -43,6 +43,8 @@ captures/
 
 # iOS / Xcode
 /ios-app/Config/Local.xcconfig
+# The maker's 3D model: personal use, not ours to share
+/ios-app/Local3D/
 ios-app/build/
 ios-app/DerivedData/
 DerivedData/

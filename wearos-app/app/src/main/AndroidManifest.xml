@@ -19,6 +19,10 @@
     <uses-permission android:name="android.permission.USE_FULL_SCREEN_INTENT" />
     <uses-permission android:name="android.permission.DISABLE_KEYGUARD" />
     <uses-permission android:name="android.permission.MANAGE_OWN_CALLS" />
+    <!-- Answer, place and end the iPhone's calls through the watch's hands-free link -->
+    <uses-permission android:name="android.permission.ANSWER_PHONE_CALLS" />
+    <uses-permission android:name="android.permission.READ_PHONE_STATE" />
+    <uses-permission android:name="android.permission.CALL_PHONE" />
 
     <!-- Health bridge: passive Health Services (HR needs BODY_SENSORS, steps need
          ACTIVITY_RECOGNITION) and on-watch Health Connect reads -->
@@ -39,6 +43,10 @@
          the APP_LIST response without QUERY_ALL_PACKAGES. -->
     <queries>
         <package android:name="com.google.android.apps.healthdata" />
+        <package android:name="com.google.android.apps.maps" />
+        <!-- The system player, opened by the Music button -->
+        <package android:name="com.google.android.wearable.media.sessions" />
+        <package android:name="com.samsung.android.wearable.media.sessions" />
         <intent>
             <action android:name="android.intent.action.MAIN" />
             <category android:name="android.intent.category.LAUNCHER" />
@@ -47,7 +55,7 @@
 
     <application
         android:name=".AncsApplication"
-        android:allowBackup="true"
+        android:allowBackup="false"
         android:dataExtractionRules="@xml/data_extraction_rules"
         android:icon="@mipmap/ic_launcher"
         android:label="@string/app_name"
@@ -60,6 +68,7 @@
 
         <activity
             android:name=".ui.MainActivity"
+            android:launchMode="singleTop"
             android:exported="true"
             android:taskAffinity="">
             <intent-filter>
@@ -98,6 +107,17 @@
             android:label="WearBridge Device Status" android:permission="com.google.android.wearable.permission.BIND_TILE_PROVIDER">
             <intent-filter><action android:name="androidx.wear.tiles.action.BIND_TILE_PROVIDER" /></intent-filter>
             <meta-data android:name="androidx.wear.tiles.PREVIEW" android:resource="@mipmap/ic_launcher" />
+        </service>
+        <service android:name=".tools.WeatherTileService" android:exported="true"
+            android:label="WearBridge Weather" android:permission="com.google.android.wearable.permission.BIND_TILE_PROVIDER">
+            <intent-filter><action android:name="androidx.wear.tiles.action.BIND_TILE_PROVIDER" /></intent-filter>
+            <meta-data android:name="androidx.wear.tiles.PREVIEW" android:resource="@mipmap/ic_launcher" />
+        </service>
+        <service android:name=".tools.WeatherComplicationService" android:exported="true"
+            android:label="WearBridge Weather" android:permission="com.google.android.wearable.permission.BIND_COMPLICATION_PROVIDER">
+            <intent-filter><action android:name="android.support.wearable.complications.ACTION_COMPLICATION_UPDATE_REQUEST" /></intent-filter>
+            <meta-data android:name="android.support.wearable.complications.SUPPORTED_TYPES" android:value="SHORT_TEXT" />
+            <meta-data android:name="android.support.wearable.complications.UPDATE_PERIOD_SECONDS" android:value="1800" />
         </service>
         <service android:name=".tools.CameraComplicationService" android:exported="true"
             android:label="WearBridge Camera" android:permission="com.google.android.wearable.permission.BIND_COMPLICATION_PROVIDER">

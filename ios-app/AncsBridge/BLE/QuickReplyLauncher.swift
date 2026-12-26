@@ -6,20 +6,21 @@ import os.log
 ///
 /// iOS only lets an app open a URL while it is in the foreground, and a reply sent from the
 /// watch usually arrives with the iPhone in a pocket. Then the reply becomes a notification,
-/// and tapping it runs the shortcut.
+/// and tapping it runs the shortcut. The notification is generic: iOS keeps it on disk, so the
+/// name and text stay in memory and are lost if the app restarts before the tap.
 final class QuickReplyLauncher: NSObject, UNUserNotificationCenterDelegate {
 
     static let shared = QuickReplyLauncher()
 
     private let logger = Logger(subsystem: "com.wearos.ancsbridge", category: "QuickReply")
-    private static let urlKey = "wearbridgeShortcutURL"
+    /// Main thread only.
+    private var pending = PendingQuickReplies()
 
     private override init() {
         super.init()
     }
 
-    /// Installs the notification delegate. Called at launch, so a tap that relaunches the app
-    /// still runs the shortcut.
+    /// Installs the notification delegate. Called at launch, before any tap is delivered.
     func activate() {
         UNUserNotificationCenter.current().delegate = self
     }
@@ -44,41 +45,53 @@ final class QuickReplyLauncher: NSObject, UNUserNotificationCenterDelegate {
         return URL(string: "shortcuts://run-shortcut?name=WearBridge%20Reply&input=text&text=\(text)")
     }
 
+    /// A message reply opens its chat. Anything else is a call's quick reply, for the shortcut.
+    static func url(for payload: String) -> URL? {
+        guard MessageReply.isReply(payload) else { return shortcutURL(for: payload) }
+        guard let reply = MessageReply(payload) else { return nil }
+        return reply.url(numbers: PhoneContacts.numbers(named: reply.sender), region: Locale.current.region?.identifier)
+    }
+
     /// Runs the shortcut now when the app is in the foreground, otherwise posts a notification
     /// that runs it when tapped. Main thread.
     func deliver(_ payload: String) {
-        guard let url = Self.shortcutURL(for: payload) else {
+        guard let url = Self.url(for: payload) else {
             logger.error("Quick reply could not be encoded")
             return
         }
         guard UIApplication.shared.applicationState == .active else {
-            notify(payload, url: url)
+            notify(payload)
             return
         }
+        open(url)
+    }
+
+    private func open(_ url: URL) {
         UIApplication.shared.open(url) { [logger] success in
             if success {
-                logger.info("Opened WearBridge Reply shortcut")
+                logger.info("Opened the reply")
             } else {
-                logger.error("Failed to open Shortcuts — is the 'WearBridge Reply' shortcut created?")
+                logger.error("The reply's app could not be opened")
             }
         }
     }
 
-    private func notify(_ payload: String, url: URL) {
-        let parts = payload.split(separator: "|", maxSplits: 1, omittingEmptySubsequences: false)
+    static func notificationContent() -> UNMutableNotificationContent {
         let content = UNMutableNotificationContent()
-        if parts.count == 2, !parts[0].isEmpty {
-            content.title = "Reply to \(parts[0])"
-            content.body = "\(parts[1])\nTap to send."
-        } else {
-            content.title = "Quick reply from your watch"
-            content.body = "\(payload)\nTap to send."
-        }
+        content.title = "Quick reply from your watch"
+        content.body = "Tap to send."
         content.sound = .default
-        content.userInfo = [Self.urlKey: url.absoluteString]
-        let request = UNNotificationRequest(identifier: "wearbridge.quickReply.\(UUID().uuidString)",
-                                            content: content, trigger: nil)
-        UNUserNotificationCenter.current().add(request) { [logger] error in
+        return content
+    }
+
+    private func notify(_ payload: String) {
+        let id = "wearbridge.quickReply.\(UUID().uuidString)"
+        let center = UNUserNotificationCenter.current()
+        if let dropped = pending.add(payload, id: id) {
+            center.removeDeliveredNotifications(withIdentifiers: [dropped])
+        }
+        let request = UNNotificationRequest(identifier: id, content: Self.notificationContent(), trigger: nil)
+        center.add(request) { [logger] error in
             if let error {
                 logger.error("Quick reply notification failed: \(error.localizedDescription)")
             } else {
@@ -93,11 +106,14 @@ final class QuickReplyLauncher: NSObject, UNUserNotificationCenterDelegate {
                                 didReceive response: UNNotificationResponse,
                                 withCompletionHandler completionHandler: @escaping () -> Void) {
         defer { completionHandler() }
-        guard response.actionIdentifier == UNNotificationDefaultActionIdentifier,
-              let string = response.notification.request.content.userInfo[Self.urlKey] as? String,
-              let url = URL(string: string) else { return }
+        guard response.actionIdentifier == UNNotificationDefaultActionIdentifier else { return }
+        let id = response.notification.request.identifier
         DispatchQueue.main.async {
-            UIApplication.shared.open(url)
+            guard let payload = self.pending.take(id), let url = Self.url(for: payload) else {
+                self.logger.info("Quick reply no longer available; shortcut not opened")
+                return
+            }
+            self.open(url)
         }
     }
 

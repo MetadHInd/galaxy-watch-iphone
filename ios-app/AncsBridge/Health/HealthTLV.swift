@@ -178,7 +178,8 @@ struct RemoteAppInfo: Equatable, Codable {
 
 /// Reassembles paged APP_LIST chunks. Chunk 0 starts a fresh assembly; a
 /// chunk whose index is not expected+1 resets the partial list; `isFinal`
-/// flushes it. Pure value type — unit-tested in HealthTLVTests.
+/// flushes it. A list past `maxEntries` or the u8 chunk index is dropped too, so
+/// a faulty peer cannot grow it without end. Pure value type — unit-tested in HealthTLVTests.
 struct AppListAssembler {
     enum FeedResult: Equatable {
         case accumulated
@@ -186,13 +187,17 @@ struct AppListAssembler {
         case reset
     }
 
+    /// Far above the launchable apps a watch can hold.
+    static let maxEntries = 1_000
+
     private(set) var entries: [RemoteAppInfo] = []
     private var nextIndex: UInt8 = 0
     private var active = false
 
     mutating func feed(chunkIndex: UInt8, isFinal: Bool, entries chunkEntries: [RemoteAppInfo]) -> FeedResult {
         let expected: UInt8 = active ? nextIndex : 0
-        guard chunkIndex == expected else {
+        guard chunkIndex == expected, isFinal || chunkIndex < .max,
+              entries.count + chunkEntries.count <= Self.maxEntries else {
             reset()
             return .reset
         }
@@ -203,7 +208,7 @@ struct AppListAssembler {
             return .complete(result)
         }
         active = true
-        nextIndex = chunkIndex &+ 1
+        nextIndex = chunkIndex + 1
         return .accumulated
     }
 
@@ -447,7 +452,24 @@ extension HealthControlCodec {
 
 enum HealthControlCodec {
 
+    /// True when every count and string length fits its wire field.
+    private static func fits(_ message: HealthControlMessage) -> Bool {
+        func fits(_ text: String) -> Bool { text.utf8.count <= Int(UInt16.max) }
+        switch message {
+        case .ack(let ids):
+            return ids.count <= Int(UInt8.max)
+        case .triggerList(let triggers):
+            return triggers.count <= Int(UInt8.max) && triggers.allSatisfy { fits($0.payload) }
+        case .appList(_, _, let entries):
+            return entries.allSatisfy { fits($0.packageName) && fits($0.label) }
+        default:
+            return true
+        }
+    }
+
+    /// Returns empty data for a message that cannot be represented on the wire.
     static func encode(_ message: HealthControlMessage) -> Data {
+        guard fits(message) else { return Data() }
         var w = ByteWriter()
         switch message {
         case .hello(let nonce, let bitmap, let cursor):

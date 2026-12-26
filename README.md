@@ -103,7 +103,7 @@ Health sync is unchanged by these tools. Apple Health compatibility remains as d
 - **75+ app icon mappings** — WhatsApp, Slack, Gmail, Instagram, Telegram, Discord, and many more show their own icons (Material Design, 25% padded for Wear OS)
 - **Incoming call overlay** — integrated with Android Telecom framework (ConnectionService) for system-level call UI that shows over charging screen and lock screen, with Answer, Decline, and Quick Reply
 - **WhatsApp/FaceTime call detection** — detects VoIP calls via message content heuristics
-- **Smart notification filtering** — skips pre-existing notifications on reconnect, 60-second grace period to avoid vibration storms
+- **Smart notification filtering** — skips pre-existing notifications on reconnect, 10-second grace period to avoid vibration storms
 - **Heads-up overlays** — PRIORITY_HIGH + IMPORTANCE_HIGH channels for reliable notification popups
 - **Music control** — the iPhone's playback is mirrored over Apple Media Service (AMS) as a Media3 session, so the watch's system media controls show the track and drive play/pause, next/previous and volume. No companion app needed
 - **Auto-reconnection** — exponential backoff with `autoConnect` for bonded devices

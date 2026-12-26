@@ -98,7 +98,7 @@ class PeripheralManager: NSObject, ObservableObject {
     private var callStateCharacteristic: CBMutableCharacteristic?
     private var healthControlCharacteristic: CBMutableCharacteristic?
     private var healthDataCharacteristic: CBMutableCharacteristic?
-    private var serviceAdded = false
+    private var publication = ServicePublication()
     @Published private(set) var discoveryReady = false
     private lazy var watchList = WatchDiscovery(saved: loadPersistedWatches())
     // CoreBluetooth delegates and the control channel run on the main queue.
@@ -157,6 +157,7 @@ class PeripheralManager: NSObject, ObservableObject {
         tools.discardContact = { [weak self] id in
             self?.pendingTools.removeAll { $0.op == 9 && $0.id == id }
         }
+        tools.linkLimit = { [weak self] in self?.toolsPeer?.maximumUpdateValueLength ?? 20 }
         // Remote triggers live in SettingsStore, keyed by install nonce; pushed only for the bound HELLO
         healthSyncManager.triggersProvider = { [weak self] nonce in
             self?.settingsStore.triggers(for: nonce) ?? []
@@ -350,29 +351,57 @@ class PeripheralManager: NSObject, ObservableObject {
         logger.info("Stopped advertising")
     }
 
-    private func setupServices() {
-        guard !serviceAdded else { return }
+    // B2-B4 need an encrypted link too, like the health and tools channels.
 
-        statusCharacteristic = CBMutableCharacteristic(
+    static func makeStatusCharacteristic() -> CBMutableCharacteristic {
+        CBMutableCharacteristic(
             type: BLEConstants.connectionStatusUUID,
-            properties: [.read, .notify],
+            properties: [.read, .notify, .notifyEncryptionRequired],
             value: nil,
-            permissions: [.readable]
+            permissions: [.readable, .readEncryptionRequired]
         )
+    }
 
-        let quickReplyCharacteristic = CBMutableCharacteristic(
+    static func makeQuickReplyCharacteristic() -> CBMutableCharacteristic {
+        CBMutableCharacteristic(
             type: BLEConstants.quickReplyCharacteristicUUID,
             properties: [.write, .writeWithoutResponse],
             value: nil,
-            permissions: [.writeable]
+            permissions: [.writeable, .writeEncryptionRequired]
         )
+    }
 
-        callStateCharacteristic = CBMutableCharacteristic(
+    static func makeCallStateCharacteristic() -> CBMutableCharacteristic {
+        CBMutableCharacteristic(
             type: BLEConstants.callStateCharacteristicUUID,
-            properties: [.read, .notify],
+            properties: [.read, .notify, .notifyEncryptionRequired],
             value: nil,
-            permissions: [.readable]
+            permissions: [.readable, .readEncryptionRequired]
         )
+    }
+
+    /// False when a restored service comes from a build with other characteristics or permissions.
+    static func isCurrent(_ service: CBMutableService) -> Bool {
+        func access(_ uuid: CBUUID) -> CompanionServicePolicy.Access? {
+            guard let char = service.characteristics?.first(where: { $0.uuid == uuid }) as? CBMutableCharacteristic else { return nil }
+            return .init(notifyEncrypted: char.properties.contains(.notifyEncryptionRequired),
+                         permissionsKnown: !char.permissions.isEmpty,
+                         readEncrypted: char.permissions.contains(.readEncryptionRequired),
+                         writeEncrypted: char.permissions.contains(.writeEncryptionRequired))
+        }
+        return CompanionServicePolicy.isCurrent(
+            status: access(BLEConstants.connectionStatusUUID),
+            quickReply: access(BLEConstants.quickReplyCharacteristicUUID),
+            callState: access(BLEConstants.callStateCharacteristicUUID),
+            hasTools: service.characteristics?.contains(where: { $0.uuid == BLEConstants.toolsUUID }) == true
+        )
+    }
+
+    /// Call only when `publication` asks for it, with Bluetooth powered on.
+    private func setupServices() {
+        statusCharacteristic = Self.makeStatusCharacteristic()
+        let quickReplyCharacteristic = Self.makeQuickReplyCharacteristic()
+        callStateCharacteristic = Self.makeCallStateCharacteristic()
 
         healthControlCharacteristic = CBMutableCharacteristic(
             type: BLEConstants.healthControlCharacteristicUUID,
@@ -407,8 +436,9 @@ class PeripheralManager: NSObject, ObservableObject {
             toolsCharacteristic!
         ]
 
+        // Bluetooth off may keep the database, so a previous copy must go first.
+        peripheralManager.removeAllServices()
         peripheralManager.add(companionService!)
-        serviceAdded = true
         logger.info("Companion service added")
     }
 }
@@ -436,23 +466,22 @@ extension PeripheralManager: CBPeripheralManagerDelegate {
         }
         logger.info("Peripheral Bluetooth state: \(peripheral.state.rawValue)")
 
+        let mustPublish = publication.bluetoothChanged(poweredOn: peripheral.state == .poweredOn)
         switch peripheral.state {
         case .poweredOn:
             if let legacy = restoredLegacyService {
                 peripheral.remove(legacy)
                 restoredLegacyService = nil
             }
-            setupServices()
+            if mustPublish { setupServices() }
             if toolsPeer != nil, tools.connectedPeer == nil { requestToolsHello() }
             if settingsStore.autoAdvertise {
                 startAdvertising()
             }
-        case .poweredOff:
-            serviceAdded = false
+        default:
+            // Below poweredOff iOS also stops advertising for good.
             isAdvertising = false
             discoveredWatches = []
-        default:
-            break
         }
     }
 
@@ -521,20 +550,30 @@ extension PeripheralManager: CBPeripheralManagerDelegate {
             let mask = frame.payload.first ?? 0
             pendingTools.removeAll {
                 $0.op == 2 || $0.op == 16 || ($0.op == 17 && mask & 7 != 7) ||
-                ($0.op == 9 && mask & 16 == 0) || ($0.op == 7 && mask & 8 == 0)
+                ([9, 22, 23, 32].contains($0.op) && mask & 16 == 0) || ($0.op == 7 && mask & 8 == 0) || ([ToolOp.agenda.rawValue, ToolOp.guide.rawValue, ToolOp.mapTile.rawValue].contains($0.op) && mask & 1 == 0)
             }
-        } else if frame.op == ToolOp.cameraState.rawValue || frame.op == ToolOp.countdown.rawValue {
+        } else if [ToolOp.cameraState, .countdown, .guide].contains(where: { $0.rawValue == frame.op }) {
             // Backpressure must not replay obsolete countdown ticks or recording state.
             pendingTools.removeAll { $0.op == frame.op }
         } else if frame.op == ToolOp.result.rawValue {
             pendingTools.removeAll { $0.op == ToolOp.countdown.rawValue && $0.id == frame.id }
         } else if frame.op == 10 {
-            pendingTools.removeAll { $0.op == 9 }
+            pendingTools.removeAll { [9, 22, 23].contains($0.op) }
+        } else if frame.op == ToolOp.bookStart.rawValue {
+            pendingTools.removeAll { $0.op == 22 || $0.op == 23 }
         } else if frame.op == 8 {
             pendingTools.removeAll { $0.op == 7 }
         }
-        guard pendingTools.count < 128 || frame.op == 2 || frame.op == 8 || frame.op == 10 else { return }
-        pendingTools.append(frame)
+        // The address book is long and bounded by its own size limit: everything else goes ahead of it.
+        let bookStart = pendingTools.firstIndex { $0.op == ToolOp.bookData.rawValue } ?? pendingTools.endIndex
+        if frame.op == ToolOp.bookData.rawValue {
+            pendingTools.append(frame)
+        } else {
+            guard bookStart < 128 || frame.op == 2 || frame.op == 8 || frame.op == 10 else { return }
+            // The next moment of a route does not wait for its streets
+            let streets = frame.op == ToolOp.guide.rawValue ? pendingTools.firstIndex { $0.op == ToolOp.mapTile.rawValue } : nil
+            pendingTools.insert(frame, at: streets ?? bookStart)
+        }
         drainTools()
     }
 
@@ -593,6 +632,18 @@ extension PeripheralManager: CBPeripheralManagerDelegate {
             peripheral.respond(to: first, withResult: .insufficientAuthorization)
             return
         }
+        if requests.contains(where: { $0.characteristic.uuid == BLEConstants.quickReplyCharacteristicUUID }) {
+            switch QuickReplyWrite.decode(requestCount: requests.count, offset: first.offset, value: first.value) {
+            case .success(let payload):
+                logger.debug("Quick reply received")
+                handleQuickReply(payload)
+                peripheral.respond(to: first, withResult: .success)
+            case .failure(let rejection):
+                logger.warning("Quick reply rejected")
+                peripheral.respond(to: first, withResult: Self.attError(for: rejection))
+            }
+            return
+        }
         if requests.contains(where: { $0.characteristic.uuid == BLEConstants.toolsUUID }) {
             guard requests.count == 1, first.offset == 0, let data = first.value,
                   let frame = ToolFrame.decode(data) else {
@@ -645,13 +696,8 @@ extension PeripheralManager: CBPeripheralManagerDelegate {
             }
         }
         for request in requests {
-            if request.characteristic.uuid == BLEConstants.quickReplyCharacteristicUUID,
-               let data = request.value,
-               let payload = String(data: data, encoding: .utf8) {
-                logger.debug("Quick reply received")
-                handleQuickReply(payload)
-            } else if request.characteristic.uuid == BLEConstants.healthControlCharacteristicUUID,
-                      let data = request.value {
+            if request.characteristic.uuid == BLEConstants.healthControlCharacteristicUUID,
+               let data = request.value {
                 // Transport ignores unknown health-control commands entirely (no heartbeat, no HELLO state).
                 guard let command = data.first, HealthControlCommand(rawValue: command) != nil else { continue }
                 let decoded = try? HealthControlCodec.decode(data)
@@ -724,6 +770,15 @@ extension PeripheralManager: CBPeripheralManagerDelegate {
         }
     }
 
+    static func attError(for rejection: QuickReplyWrite.Rejection) -> CBATTError.Code {
+        switch rejection {
+        case .multipleRequests: return .requestNotSupported
+        case .offset: return .invalidOffset
+        case .length: return .invalidAttributeValueLength
+        case .encoding: return .unlikelyError // ATT has no code for a malformed value
+        }
+    }
+
     private func handleQuickReply(_ payload: String) {
         let generation = selectionGeneration
         DispatchQueue.main.async { [weak self] in
@@ -737,12 +792,12 @@ extension PeripheralManager: CBPeripheralManagerDelegate {
         if let services = dict[CBPeripheralManagerRestoredStateServicesKey] as? [CBMutableService],
            let service = services.first(where: { $0.uuid == BLEConstants.companionServiceUUID }) {
             // Removal is legal only after the manager returns to poweredOn.
-            guard service.characteristics?.contains(where: { $0.uuid == BLEConstants.toolsUUID }) == true else {
+            guard Self.isCurrent(service) else {
                 restoredLegacyService = service
                 return
             }
             companionService = service
-            serviceAdded = true
+            publication.serviceRestored()
             for case let char as CBMutableCharacteristic in service.characteristics ?? [] {
                 switch char.uuid {
                 case BLEConstants.connectionStatusUUID: statusCharacteristic = char

@@ -11,6 +11,7 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -128,6 +129,7 @@ class IncomingCallActivity : ComponentActivity() {
             addAction(ACTION_CALLER_NAME_UPDATED)
         }
         registerReceiver(callEndedReceiver, filter, RECEIVER_NOT_EXPORTED)
+        catchUp()
 
         // Safety timeout: auto-dismiss if no ANCS REMOVE/MODIFIED arrives
         handler.postDelayed({ finish() }, AUTO_DISMISS_TIMEOUT_MS)
@@ -177,6 +179,13 @@ class IncomingCallActivity : ComponentActivity() {
     }
 
     /** A new call while this screen is still up (singleInstance): start over with it. */
+    /** Applies what happened to the call before this screen was listening. */
+    private fun catchUp() {
+        val call = AncsService.currentCall
+        if (call == null || call.uid != notificationUid) finish()
+        else callerNameState.value = call.caller
+    }
+
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
@@ -187,6 +196,7 @@ class IncomingCallActivity : ComponentActivity() {
         appNameState.value = intent.getStringExtra(EXTRA_APP_NAME) ?: "Phone"
         notificationUid = intent.getLongExtra(EXTRA_NOTIFICATION_UID, -1)
         handler.postDelayed({ finish() }, AUTO_DISMISS_TIMEOUT_MS)
+        catchUp()
     }
 
     override fun onDestroy() {
@@ -307,6 +317,8 @@ fun IncomingCallScreen(
             onClick = onQuickReply,
             modifier = Modifier.size(width = 96.dp, height = 52.dp),
             shape = CircleShape,
+            // The default padding is meant for text and leaves the icon off centre.
+            contentPadding = PaddingValues(0.dp),
             colors = ButtonDefaults.buttonColors(
                 containerColor = Color(0xFF3B82F6)
             )
@@ -314,7 +326,7 @@ fun IncomingCallScreen(
             Icon(
                 painter = painterResource(id = R.drawable.ic_chat_reply),
                 contentDescription = "Quick Reply",
-                modifier = Modifier.size(20.dp),
+                modifier = Modifier.fillMaxWidth().size(20.dp),
                 tint = Color.White
             )
         }
@@ -374,10 +386,11 @@ fun QuickReplyScreen(
                 onClick = onBack,
                 modifier = Modifier.fillMaxWidth(0.7f),
                 colors = ButtonDefaults.buttonColors(
-                    containerColor = Color(0xFF374151)
+                    containerColor = Color(0xFF374151),
+                    contentColor = Color.White
                 )
             ) {
-                Text("Back", fontSize = 13.sp)
+                Text("Back", fontSize = 13.sp, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth())
             }
         }
     }
@@ -427,10 +440,11 @@ fun CallActiveOnPhoneScreen(
             onClick = onDismiss,
             modifier = Modifier.fillMaxWidth(0.6f),
             colors = ButtonDefaults.buttonColors(
-                containerColor = Color(0xFF374151)
+                containerColor = Color(0xFF374151),
+                contentColor = Color.White
             )
         ) {
-            Text("Dismiss", fontSize = 13.sp)
+            Text("Dismiss", fontSize = 13.sp, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth())
         }
     }
 }

@@ -4,6 +4,7 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.util.Log
+import androidx.core.app.RemoteInput
 
 /**
  * Receives notification action button presses (positive/negative)
@@ -16,7 +17,11 @@ class NotificationActionReceiver : BroadcastReceiver() {
         const val ACTION_POSITIVE = "com.wearos.ancsbridge.ACTION_POSITIVE"
         const val ACTION_NEGATIVE = "com.wearos.ancsbridge.ACTION_NEGATIVE"
         const val ACTION_LOCAL_DISMISS = "com.wearos.ancsbridge.LOCAL_DISMISS"
+        const val ACTION_REPLY = "com.wearos.ancsbridge.REPLY"
         const val EXTRA_NOTIFICATION_UID = "notification_uid"
+        const val EXTRA_APP = "app"
+        const val EXTRA_SENDER = "sender"
+        const val KEY_REPLY = "reply"
 
         /**
          * Intent for a notification action button. It names this receiver explicitly:
@@ -39,6 +44,16 @@ class NotificationActionReceiver : BroadcastReceiver() {
         if (intent.action == ACTION_LOCAL_DISMISS) {
             // A swipe only updates local grouping. Never start a service or write ANCS.
             AncsService.onLocalDismiss(uid)
+            return
+        }
+        if (intent.action == ACTION_REPLY) {
+            val text = RemoteInput.getResultsFromIntent(intent)?.getCharSequence(KEY_REPLY)?.toString().orEmpty()
+            val payload = MessageReply.build(intent.getStringExtra(EXTRA_APP).orEmpty(), intent.getStringExtra(EXTRA_SENDER).orEmpty(), text) ?: return
+            context.startService(Intent(context, AncsService::class.java).apply {
+                action = AncsService.ACTION_SEND_MESSAGE_REPLY
+                putExtra(EXTRA_NOTIFICATION_UID, uid)
+                putExtra(AncsService.EXTRA_QUICK_REPLY_TEXT, payload)
+            })
             return
         }
         val actionId = when (intent.action) {

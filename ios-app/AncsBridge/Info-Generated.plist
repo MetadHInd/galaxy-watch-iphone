@@ -2,6 +2,10 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
+	<key>GMSAPIKey</key>
+	<string>$(WEARBRIDGE_GOOGLE_MAPS_KEY)</string>
+	<key>WearBridgePlacesKey</key>
+	<string>$(WEARBRIDGE_GOOGLE_PLACES_KEY)</string>
 	<key>WearBridgeWidgetGroup</key>
 	<string>group.$(WEARBRIDGE_BUNDLE_ID)</string>
 	<key>CFBundleDevelopmentRegion</key>
@@ -37,6 +41,14 @@
 	<string>WearBridge needs Bluetooth to connect to your watch and forward notifications.</string>
 	<key>NSBluetoothPeripheralUsageDescription</key>
 	<string>WearBridge needs Bluetooth to be discoverable by your watch.</string>
+	<key>NSContactsUsageDescription</key>
+	<string>Call your contacts from the watch and open the right chat when you reply from it.</string>
+	<key>NSCalendarsFullAccessUsageDescription</key>
+	<string>Show your next events on the watch when you turn it on.</string>
+	<key>NSRemindersFullAccessUsageDescription</key>
+	<string>Show your dated reminders next to your events on the watch.</string>
+	<key>NSLocationWhenInUseUsageDescription</key>
+	<string>Find places near you, guide you there on the watch, and read the forecast and the altitude of where you are.</string>
 	<key>NSCameraUsageDescription</key>
 	<string>Capture photos and optional silent videos with your paired watch while the WearBridge camera preview is visible.</string>
 	<key>NSHealthShareUsageDescription</key>
@@ -50,6 +62,7 @@
 	<key>UIBackgroundModes</key>
 	<array>
 		<string>bluetooth-peripheral</string>
+		<string>location</string>
 	</array>
 	<key>UILaunchScreen</key>
 	<dict/>

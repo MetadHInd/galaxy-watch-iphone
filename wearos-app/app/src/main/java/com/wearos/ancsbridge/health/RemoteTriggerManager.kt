@@ -94,7 +94,7 @@ class RemoteTriggerManager(
                     .sortedWith(compareBy { it.label.lowercase() })
                     .toList()
             } catch (e: Exception) {
-                Log.w(TAG, "App list query failed: ${e.message}")
+                Log.w(TAG, "App list query failed: ${e.javaClass.simpleName}")
                 emptyList()
             }
             val limit = (ble.negotiatedMtu - 3).coerceIn(20, HealthTlv.MAX_APP_LIST_CHUNK_BYTES)
@@ -133,7 +133,7 @@ class RemoteTriggerManager(
                 context.packageManager.getLaunchIntentForPackage(trigger.payload)?.apply {
                     addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                 } ?: run {
-                    Log.e(TAG, "No launch intent for package ${trigger.payload}")
+                    Log.e(TAG, "No launch intent for trigger ${trigger.index}")
                     return HealthTlv.TRIGGER_RESULT_LAUNCH_FAILED
                 }
             HealthTlv.TRIGGER_KIND_URI ->
@@ -147,15 +147,15 @@ class RemoteTriggerManager(
         }
         return try {
             context.startActivity(intent)
-            Log.i(TAG, "Launched trigger ${trigger.index}: ${trigger.payload}")
+            Log.i(TAG, "Launched trigger ${trigger.index}")
             HealthTlv.TRIGGER_RESULT_OK
         } catch (e: SecurityException) {
-            Log.w(TAG, "Launch blocked by system (${e.message}) — posting one-tap notification")
+            Log.w(TAG, "Launch blocked by system (${e.javaClass.simpleName}) — posting one-tap notification")
             postFallbackNotification(trigger, intent)
             HealthTlv.TRIGGER_RESULT_BLOCKED_BY_SYSTEM
         } catch (e: Exception) {
             // ActivityNotFoundException and friends: no handler / cannot start
-            Log.w(TAG, "Launch failed: ${e.message}")
+            Log.w(TAG, "Launch failed: ${e.javaClass.simpleName}")
             HealthTlv.TRIGGER_RESULT_LAUNCH_FAILED
         }
     }
@@ -193,7 +193,7 @@ class RemoteTriggerManager(
                 )
             }
         } catch (e: Exception) {
-            Log.w(TAG, "Dropping unparseable stored trigger list: ${e.message}")
+            Log.w(TAG, "Dropping unparseable stored trigger list: ${e.javaClass.simpleName}")
             triggers.clear()
         }
     }

@@ -7,7 +7,7 @@ struct QuickReplySettingsView: View {
     @State private var editText = ""
 
     var body: some View {
-        List {
+        PageList {
             // Messages
             Section {
                 ForEach(Array(store.messages.enumerated()), id: \.offset) { index, message in
@@ -19,7 +19,7 @@ struct QuickReplySettingsView: View {
 
                             Button("Save") { saveEdit(at: index) }
                                 .buttonStyle(.borderless)
-                                .foregroundColor(.blue)
+                                .foregroundStyle(Hue.blue.accent)
                         }
                     } else {
                         Button {
@@ -32,7 +32,7 @@ struct QuickReplySettingsView: View {
                                 Spacer()
                                 Image(systemName: "pencil")
                                     .font(.caption)
-                                    .foregroundColor(.secondary)
+                                    .foregroundStyle(Color.quiet)
                             }
                         }
                     }
@@ -49,7 +49,7 @@ struct QuickReplySettingsView: View {
                             addMessage()
                         } label: {
                             Image(systemName: "plus.circle.fill")
-                                .foregroundColor(.blue)
+                                .foregroundStyle(Hue.blue.accent)
                         }
                         .buttonStyle(.borderless)
                     }
@@ -65,7 +65,7 @@ struct QuickReplySettingsView: View {
                 Button("Reset to Defaults") {
                     store.resetToDefaults()
                 }
-                .foregroundColor(.red)
+                .foregroundStyle(Hue.rose.accent)
             }
 
             // Shortcut Setup
@@ -77,7 +77,7 @@ struct QuickReplySettingsView: View {
 
                     Text("To auto-send replies, create an iOS Shortcut named **\"WearBridge Reply\"** with these steps:")
                         .font(.caption)
-                        .foregroundColor(.secondary)
+                        .foregroundStyle(Color.quiet)
 
                     VStack(alignment: .leading, spacing: 6) {
                         stepRow(1, "Receive **Text** input")
@@ -126,11 +126,11 @@ struct QuickReplySettingsView: View {
             Text("\(number).")
                 .font(.caption)
                 .fontWeight(.bold)
-                .foregroundColor(.blue)
+                .foregroundStyle(Hue.blue.accent)
                 .frame(width: 16)
             Text(text)
                 .font(.caption)
-                .foregroundColor(.secondary)
+                .foregroundStyle(Color.quiet)
         }
     }
 }

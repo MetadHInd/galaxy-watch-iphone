@@ -43,7 +43,7 @@ internal val STARTUP_REQUIRED_PERMISSIONS = listOf(
 internal fun canStartBridge(granted: (String) -> Boolean): Boolean = STARTUP_REQUIRED_PERMISSIONS.all(granted)
 
 internal fun shortcutPage(page: String?, legacyTools: Boolean): String = when (page) {
-    "camera", "find", "status" -> page
+    "camera", "find", "status", "weather", "agenda", "guide_route" -> page
     null -> if (legacyTools) "tools" else "home"
     else -> "home"
 }

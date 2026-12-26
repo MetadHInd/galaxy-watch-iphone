@@ -9,15 +9,9 @@ struct SettingsView: View {
 
     var body: some View {
         NavigationStack {
-            List {
-                Section("Watch alerts") {
-                    Toggle("Disconnected for a minute", isOn: Binding(get: { viewModel.disconnectAlerts }, set: viewModel.setDisconnectAlerts))
-                    Toggle("Watch battery at 20% or less", isOn: Binding(get: { viewModel.lowBatteryAlerts }, set: viewModel.setLowBatteryAlerts))
-                    if let message = viewModel.alertMessage {
-                        Text(message).font(.footnote).foregroundStyle(.secondary)
-                        Link("Open app settings", destination: URL(string: UIApplication.openSettingsURLString)!)
-                    }
-                }
+            PageList {
+                Section("Appearance") { AppearancePicker().pickerStyle(.segmented) }
+                WatchAlertsSection()
                 Section("Connection") {
                     NavigationLink {
                         PermissionOverview(manager: viewModel.peripheralManager,
@@ -40,11 +34,11 @@ struct SettingsView: View {
                                 Text("Quick Reply Messages")
                                 Text("Set up the Shortcut. Edit call replies on your watch.")
                                     .font(.caption)
-                                    .foregroundColor(.secondary)
+                                    .foregroundStyle(Color.quiet)
                             }
                         } icon: {
                             Image(systemName: "text.bubble")
-                                .foregroundColor(.blue)
+                                .foregroundStyle(Hue.blue.accent)
                         }
                     }
 
@@ -56,31 +50,15 @@ struct SettingsView: View {
                                 Text("Remote Triggers")
                                 Text("Launch watch apps or open links from this phone")
                                     .font(.caption)
-                                    .foregroundColor(.secondary)
+                                    .foregroundStyle(Color.quiet)
                             }
                         } icon: {
                             Image(systemName: "appclip")
-                                .foregroundColor(.orange)
+                                .foregroundStyle(Hue.amber.accent)
                         }
                     }
 
-                    Toggle(isOn: Binding(get: { viewModel.peripheralManager.directory.selected?.liveCalls == true }, set: { enabled in
-                        viewModel.peripheralManager.directory.setLiveCalls(enabled)
-                        viewModel.peripheralManager.updateCallStateObserving()
-                    })) {
-                        Label {
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text("Live Call Status")
-                                Text("Share call state with the selected watch while WearBridge is running.")
-                                    .font(.caption)
-                                    .foregroundColor(.secondary)
-                            }
-                        } icon: {
-                            Image(systemName: "phone.connection")
-                                .foregroundColor(.green)
-                        }
-                    }
-                    .disabled(viewModel.peripheralManager.directory.selected == nil)
+                    LiveCallToggle()
                 }
 
                 // About
@@ -100,12 +78,12 @@ struct SettingsView: View {
                         Text("Version")
                         Spacer()
                         Text(Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.0")
-                            .foregroundColor(.secondary)
+                            .foregroundStyle(Color.quiet)
                     }
                 } header: {
                     Text("About")
                 } footer: {
-                    Text("WearBridge uses Apple's ANCS to forward notifications over Bluetooth. All data stays local.")
+                    Text("WearBridge uses Apple's ANCS to forward notifications over Bluetooth. Only the route screen uses the internet, to find places.")
                 }
             }
             .navigationTitle("Settings")
@@ -113,20 +91,61 @@ struct SettingsView: View {
     }
 }
 
-private struct PermissionOverview: View {
+/// Alerts this iPhone shows about the watch.
+struct WatchAlertsSection: View {
+    @EnvironmentObject private var viewModel: BLEViewModel
+
+    var body: some View {
+        Section("Watch alerts") {
+            Toggle("Disconnected for a minute", isOn: Binding(get: { viewModel.disconnectAlerts }, set: viewModel.setDisconnectAlerts))
+            Toggle("Watch battery at 20% or less", isOn: Binding(get: { viewModel.lowBatteryAlerts }, set: viewModel.setLowBatteryAlerts))
+            if let message = viewModel.alertMessage {
+                Text(message).font(.footnote).foregroundStyle(Color.quiet)
+                Link("Open app settings", destination: URL(string: UIApplication.openSettingsURLString)!)
+            }
+        }
+    }
+}
+
+struct LiveCallToggle: View {
+    @EnvironmentObject private var viewModel: BLEViewModel
+
+    var body: some View {
+        Toggle(isOn: Binding(get: { viewModel.peripheralManager.directory.selected?.liveCalls == true }, set: { enabled in
+            viewModel.peripheralManager.directory.setLiveCalls(enabled)
+            viewModel.peripheralManager.updateCallStateObserving()
+        })) {
+            Label {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Live Call Status")
+                    Text("Share call state with the selected watch while WearBridge is running.")
+                        .font(.caption)
+                        .foregroundStyle(Color.quiet)
+                }
+            } icon: {
+                Image(systemName: "phone.connection")
+                    .foregroundStyle(Hue.green.accent)
+            }
+        }
+        .disabled(viewModel.peripheralManager.directory.selected == nil)
+    }
+}
+
+struct PermissionOverview: View {
     @ObservedObject var manager: PeripheralManager
     @ObservedObject var health: HealthSyncManager
     @Environment(\.scenePhase) private var phase
     @State private var notifications = "Checking…"
 
     var body: some View {
-        List {
+        PageList {
             Section("iPhone") {
                 LabeledContent("Bluetooth", value: manager.bluetoothState == .unauthorized ? "Denied" :
                     manager.bluetoothState == .poweredOn ? "On" : "Unavailable")
                 LabeledContent("Notifications", value: notifications)
                 LabeledContent("Camera", value: camera)
                 LabeledContent("Add to Photos", value: photos)
+                LabeledContent("Contacts", value: PhoneContacts().hasAccess ? "Allowed" : "Not allowed")
                 Link("Open app settings", destination: URL(string: UIApplication.openSettingsURLString)!)
             }
             Section("Apple Health") {
@@ -135,7 +154,7 @@ private struct PermissionOverview: View {
                 Text("Review individual permissions in Health → profile → Apps and Services → WearBridge.")
             }
             Section("Watch permissions") {
-                Text("Manage camera, ringing and contact sharing in Tools. Only contacts you choose are shared for this session.")
+                Text("Manage camera, ringing and contact sharing in Tools.")
             }
         }
         .navigationTitle("Permissions")
@@ -170,19 +189,19 @@ private struct PermissionOverview: View {
 
 struct AboutWearBridgeView: View {
     var body: some View {
-        List {
+        PageList {
             Section {
                 Text("Your iPhone, on your wrist").font(.title3.bold())
-                Text("WearBridge mirrors your iPhone notifications to your Wear OS watch in real time, directly over Bluetooth. Nothing leaves your devices.")
-                    .font(.subheadline).foregroundStyle(.secondary)
+                Text("WearBridge mirrors your iPhone notifications to your Wear OS watch in real time, directly over Bluetooth. Only the route screen uses the internet, to find places.")
+                    .font(.subheadline).foregroundStyle(Color.quiet)
             }
             Section("Features") {
                 featureRow("Phone Calls", "Full-screen incoming call overlay with answer, decline and quick reply.", "phone.arrow.down.left", .green)
                 featureRow("Notifications", "Real-time mirroring with 75+ app icon mappings.", "bell.badge", .blue)
-                featureRow("Quick Reply", "Edit decline messages on your watch. Set up the Shortcut in Settings.", "text.bubble", .purple)
-                featureRow("Auto Reconnect", "Stays connected with exponential backoff. Starts on watch reboot.", "arrow.triangle.2.circlepath", .orange)
-                featureRow("Fully Local", "No cloud, no server, no account. Direct Bluetooth Low Energy only.", "lock.shield", .mint)
-                featureRow("Haptic Feedback", "Category-aware vibration patterns.", "waveform", .pink)
+                featureRow("Quick Reply", "Edit decline messages on your watch. Set up the Shortcut in Settings.", "text.bubble", .violet)
+                featureRow("Auto Reconnect", "Stays connected with exponential backoff. Starts on watch reboot.", "arrow.triangle.2.circlepath", .amber)
+                featureRow("Fully Local", "No server and no account. Only route search uses the internet.", "lock.shield", .teal)
+                featureRow("Haptic Feedback", "Category-aware vibration patterns.", "waveform", .rose)
             }
             Section {
                 Text("iOS 26 or later · Wear OS 4 or later")
@@ -196,14 +215,14 @@ struct AboutWearBridgeView: View {
         .navigationBarTitleDisplayMode(.inline)
     }
 
-    private func featureRow(_ title: String, _ detail: String, _ icon: String, _ color: Color) -> some View {
+    private func featureRow(_ title: String, _ detail: String, _ icon: String, _ hue: Hue) -> some View {
         Label {
             VStack(alignment: .leading, spacing: 2) {
                 Text(title)
-                Text(detail).font(.caption).foregroundStyle(.secondary)
+                Text(detail).font(.caption).foregroundStyle(Color.quiet)
             }
         } icon: {
-            Image(systemName: icon).foregroundStyle(color)
+            Image(systemName: icon).foregroundStyle(hue.accent)
         }
     }
 
@@ -268,10 +287,10 @@ struct WatchManagementView: View {
     private var unusedTotal: Int { unusedDiscovered.count }
 
     var body: some View {
-        List {
+        PageList {
             Section {
                 if savedRows.isEmpty {
-                    Text("No saved watches. Pair a new watch to add one.").foregroundStyle(.secondary)
+                    Text("No saved watches. Pair a new watch to add one.").foregroundStyle(Color.quiet)
                 }
                 ForEach(savedRows) { row in
                     DisclosureGroup {
@@ -287,7 +306,7 @@ struct WatchManagementView: View {
                             if canUse(row.id, saved: true) {
                                 Button { switching = Candidate(id: row.id, title: row.watch.title, code: nil) } label: {
                                     Label("Use", systemImage: "checkmark.circle")
-                                }.tint(.blue)
+                                }.tint(Color.action)
                             }
                         }
                         .swipeActions(edge: .trailing, allowsFullSwipe: false) {
@@ -310,9 +329,9 @@ struct WatchManagementView: View {
                         }
                 }
                 if directory.selected == nil && !savedRows.isEmpty {
-                    Text("No watch selected").foregroundStyle(.secondary)
+                    Text("No watch selected").foregroundStyle(Color.quiet)
                 }
-                if let notice = manager.watchNotice { Text(notice).foregroundStyle(.secondary) }
+                if let notice = manager.watchNotice { Text(notice).foregroundStyle(Color.quiet) }
                 if removed {
                     Text("Removed locally. Cleanup on the watch is unconfirmed. Forget it in iPhone Bluetooth settings to end the system pairing.")
                         .font(.footnote)
@@ -345,7 +364,7 @@ struct WatchManagementView: View {
                             VStack(alignment: .leading, spacing: 2) {
                                 Text(found.name.isEmpty ? "Unnamed device" : found.name)
                                 Text(found.isConnected ? "Connected to iPhone · not matched" : "Offline · not matched")
-                                    .font(.caption).foregroundStyle(.secondary)
+                                    .font(.caption).foregroundStyle(Color.quiet)
                                 if !found.isConnected, let last = manager.discoveryLastSeen(found.id) {
                                     Text("Last seen \(last, style: .date)").font(.caption)
                                 }
@@ -447,19 +466,19 @@ struct WatchManagementView: View {
         HStack(spacing: 12) {
             Image(systemName: row.selected ? "checkmark.circle.fill" : row.online ? "applewatch.radiowaves.left.and.right" : "applewatch")
                 .font(.title3)
-                .foregroundStyle(row.selected ? Color.blue : Color.secondary)
+                .foregroundStyle(row.selected ? Hue.blue.accent : Color.quiet)
                 .frame(width: 32)
             VStack(alignment: .leading, spacing: 3) {
                 Text(row.watch.title).font(.headline)
                 if row.watch.nickname != nil {
-                    Text("Slot \(row.watch.number)").font(.caption2).foregroundStyle(.secondary)
+                    Text("Slot \(row.watch.number)").font(.caption2).foregroundStyle(Color.quiet)
                 }
                 Text(row.selected ? (row.online ? "Selected · Subscribed" : "Selected · Offline")
                      : row.online ? "Standby · Subscribed" : "Standby · Offline")
-                    .font(.caption).foregroundStyle(.secondary)
+                    .font(.caption).foregroundStyle(Color.quiet)
                 if unusedSaved.contains(row.id) { Text("Unused for 30+ days").font(.caption) }
                 if let date = row.watch.lastConnected {
-                    Text("Last connected \(date, style: .relative) ago").font(.caption2).foregroundStyle(.secondary)
+                    Text("Last connected \(date, style: .relative) ago").font(.caption2).foregroundStyle(Color.quiet)
                 }
             }
             Spacer(minLength: 0)
@@ -474,18 +493,18 @@ struct ConnectionHistoryView: View {
     @State private var confirmClear = false
 
     var body: some View {
-        List {
+        PageList {
             Section {
                 ShareLink(item: history.report) { Label("Share event counts", systemImage: "square.and.arrow.up") }
             } footer: {
                 Text("The report includes event counts only. Dates, device names, identifiers, notifications and health data stay out of the report.")
             }
             Section("Last 30 events on this iPhone") {
-                if history.entries.isEmpty { Text("No events yet").foregroundStyle(.secondary) }
+                if history.entries.isEmpty { Text("No events yet").foregroundStyle(Color.quiet) }
                 ForEach(Array(history.entries.enumerated()), id: \.offset) { _, entry in
                     VStack(alignment: .leading) {
                         Text(entry.event.rawValue)
-                        Text(entry.date.formatted()).font(.caption).foregroundStyle(.secondary)
+                        Text(entry.date.formatted()).font(.caption).foregroundStyle(Color.quiet)
                     }
                 }
                 if !history.entries.isEmpty {

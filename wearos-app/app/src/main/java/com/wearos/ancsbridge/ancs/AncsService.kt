@@ -22,6 +22,9 @@ import com.wearos.ancsbridge.AncsApplication
 import com.wearos.ancsbridge.R
 import com.wearos.ancsbridge.ble.AncsAdvertiser
 import com.wearos.ancsbridge.ble.AncsConstants
+import com.wearos.ancsbridge.calls.CallAnswering
+import com.wearos.ancsbridge.calls.HandsFreeChannel
+import com.wearos.ancsbridge.calls.HandsFreePhone
 import com.wearos.ancsbridge.ble.BleConnectionManager
 import com.wearos.ancsbridge.ble.BleScanner
 import com.wearos.ancsbridge.ble.BondStateReceiver
@@ -32,6 +35,7 @@ import com.wearos.ancsbridge.health.RemoteTriggerManager
 import com.wearos.ancsbridge.health.HealthDatabase
 import com.wearos.ancsbridge.health.HealthServicesCollector
 import com.wearos.ancsbridge.health.HealthSyncManager
+import com.wearos.ancsbridge.tools.WatchTools
 import com.wearos.ancsbridge.model.AncsEvent
 import com.wearos.ancsbridge.model.AncsNotification
 import com.wearos.ancsbridge.model.ConnectionState
@@ -51,6 +55,8 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
@@ -75,12 +81,23 @@ class AncsService : Service() {
         const val ACTION_DISCONNECT = "com.wearos.ancsbridge.DISCONNECT"
         const val ACTION_RECONNECT = "com.wearos.ancsbridge.RECONNECT"
         const val ACTION_PERFORM_NOTIFICATION_ACTION = "com.wearos.ancsbridge.PERFORM_ACTION"
+        const val ACTION_SEND_MESSAGE_REPLY = "com.wearos.ancsbridge.MESSAGE_REPLY"
         const val ACTION_SEND_QUICK_REPLY = "com.wearos.ancsbridge.QUICK_REPLY"
         const val ACTION_CLEAR_ALL = "com.wearos.ancsbridge.CLEAR_ALL"
         const val EXTRA_DEVICE_ADDRESS = "device_address"
         const val EXTRA_ACTION_ID = "action_id"
         const val EXTRA_QUICK_REPLY_TEXT = "quick_reply_text"
         const val NOTIFICATION_ID_CALL = 999
+
+        /**
+         * The call on screen, in memory. The call screen reads it once it can receive updates:
+         * a name or an end that arrived while it was opening would be lost otherwise.
+         */
+        @Volatile var currentCall: CurrentCall? = null
+            private set
+
+        class CurrentCall(val uid: Long, val caller: String)
+
         private const val MAX_ACTIVE_NOTIFICATIONS = 20 // Android limit is 25; keep headroom
         private const val GROUP_SUMMARY_ID = 998
         private var localDismiss: ((Int) -> Unit)? = null
@@ -108,6 +125,8 @@ class AncsService : Service() {
         // broadcast (OnePlus Watch 2's co-processor handover), silently dropping the
         // advertising set, so restart it on this cadence while waiting for the iPhone
         private const val ADVERTISE_REFRESH_MS = 60_000L
+        /** The iPhone takes up to six seconds to open the call channel, and it rings for much longer. */
+        private const val ANSWER_WAIT_MS = 7_000L
         private const val ADVERTISE_RETRY_MS = 15_000L
 
         /** Shared connection state observable by the ViewModel */
@@ -138,7 +157,7 @@ class AncsService : Service() {
     private lateinit var healthConnectReader: HealthConnectReader
     private lateinit var remoteTriggerManager: RemoteTriggerManager
 
-    private val dataSourceAssembler = DataSourceAssembler()
+    private val attributeFetcher = AttributeFetcher(DataSourceAssembler()) { connectionManager.writeControlPoint(it) }
     private val appNameCache = mutableMapOf<String, String>()
     private val redeliveryFilter = RedeliveryFilter()
 
@@ -149,12 +168,20 @@ class AncsService : Service() {
     // Vibration cooldown — don't vibrate more than once every 3 seconds
 
     // Reconnection grace period — suppress vibration for notifications arriving
-    // in the first 60 seconds after subscribing (they're backlog, not truly new)
+    // in the first 10 seconds after subscribing (they're backlog, not truly new)
     private var subscriptionTime = 0L
     private var activeCallUid: Long = -1
+        set(value) {
+            field = value
+            if (value == -1L) currentCall = null
+        }
     // ANCS uid of the "call in progress" notification, shown as an ongoing activity
     private var ongoingCallUid: Long = -1
-    private val reconnectionGracePeriodMs = 60_000L
+    private val handsFree by lazy { HandsFreePhone(applicationContext) }
+    private val callAnswering by lazy { CallAnswering(handsFree) }
+    private var activeCallerName = ""
+    private var callOnWatch = false
+    private val reconnectionGracePeriodMs = 10_000L
 
     // Serial queue for Control Point requests
     private val attributeRequestQueue = Channel<AttributeRequest>(Channel.BUFFERED)
@@ -179,6 +206,7 @@ class AncsService : Service() {
         registerReceiver(connectionManager.bondStateReceiver, BondStateReceiver.intentFilter)
         // Reset on Bluetooth off, reconnect as soon as it comes back on
         registerReceiver(bluetoothStateReceiver, IntentFilter(BluetoothAdapter.ACTION_STATE_CHANGED))
+        registerReceiver(batteryReceiver, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
 
         // Register PhoneAccount for Telecom framework integration
         // This lets us show incoming calls via the system call UI
@@ -212,18 +240,36 @@ class AncsService : Service() {
         // sleep/workouts — see specs/health-ble-protocol.md)
         val db = HealthDatabase.get(this)
         healthDao = db.healthDao()
+        // The tile and the watch face ask for the weather whenever they are drawn. Drawing them
+        // again for the same forecast would ask again, without end.
+        var drawnWeather = WatchTools.weather
+        WatchTools.onNewWeather = {
+            if (WatchTools.weather != drawnWeather) {
+                drawnWeather = WatchTools.weather
+                ToolsPages.refreshWeather(this)
+            }
+        }
         healthSyncManager = HealthSyncManager(this, healthDao, connectionManager, scope) {
             _healthMtuBlocked.value = it
         }
+        healthSyncManager.onPhoneAsks = ::sendHealthNow
         healthSyncManager.start()
-        healthSyncRequester = { healthSyncManager.requestSync() }
-        scope.launch {
-            connectionManager.healthControlReady.collect { _healthControlReady.value = it }
-        }
-        healthCollector = HealthServicesCollector(this, healthDao, scope) {
+        healthSyncRequester = { healthSyncManager.requestSync().also { if (it) sendHealthNow() } }
+        healthCollector = HealthServicesCollector(this, healthDao, scope, { scope.launch { healthSyncManager.sendNow() } }) {
             healthSyncManager.onRecordsAvailable()
         }
         healthCollector.start()
+        scope.launch {
+            connectionManager.healthControlReady.collect {
+                _healthControlReady.value = it
+                if (it) healthCollector.reportBattery { scope.launch { healthSyncManager.requestSync() } }
+            }
+        }
+        // Only the screens of this app collect the shared state, and only while visible
+        scope.launch {
+            _sharedConnectionState.subscriptionCount.map { it > 0 }.distinctUntilChanged()
+                .collect { visible -> if (visible) sendHealthNow() }
+        }
         healthConnectReader = HealthConnectReader(this, healthDao, db.seenHcDao(), scope) {
             healthSyncManager.onRecordsAvailable()
         }
@@ -258,6 +304,12 @@ class AncsService : Service() {
                     }
                     is ConnectionState.Disconnected -> "Disconnected"
                     is ConnectionState.Error -> "Error: ${state.message}"
+                }
+                // The response being waited for will never come: don't hold up the queue
+                if (state is ConnectionState.Idle || state is ConnectionState.Disconnected ||
+                    state is ConnectionState.Error
+                ) {
+                    attributeFetcher.onLinkLost()
                 }
                 // The link dropped while a call was ringing: its REMOVED will never come.
                 if (state !is ConnectionState.Connected && state !is ConnectionState.Connecting &&
@@ -331,9 +383,22 @@ class AncsService : Service() {
             ACTION_SEND_QUICK_REPLY -> {
                 val replyText = intent.getStringExtra(EXTRA_QUICK_REPLY_TEXT) ?: return START_STICKY
                 val callerName = intent.getStringExtra("caller_name") ?: "Unknown"
-                val payload = "$callerName|$replyText"
+                val payload = QuickReplyPayload.build(callerName, replyText)
                 Log.i(TAG, "Sending quick reply via BLE")
                 connectionManager.writeQuickReply(payload)
+            }
+            ACTION_SEND_MESSAGE_REPLY -> {
+                val payload = intent.getStringExtra(EXTRA_QUICK_REPLY_TEXT) ?: return START_STICKY
+                val uid = intent.getLongExtra(NotificationActionReceiver.EXTRA_NOTIFICATION_UID, -1)
+                connectionManager.writeQuickReply(payload) { sent ->
+                    if (sent) {
+                        val notifId = notificationIdForUid(uid)
+                        notificationManager.cancel(notifId)
+                        activeNotificationIds.remove(notifId, ::cancelSummary)
+                    }
+                    val note = if (sent) "Ready on iPhone. Tap its alert to send." else "Not sent. Check the iPhone connection."
+                    android.widget.Toast.makeText(this, note, android.widget.Toast.LENGTH_LONG).show()
+                }
             }
             ACTION_CLEAR_ALL -> {
                 Log.i(TAG, "Clearing all notifications (${activeNotificationIds.size} tracked)")
@@ -350,6 +415,11 @@ class AncsService : Service() {
         return START_STICKY
     }
 
+    /** An app was opened on either device: the records waiting for the next batch go now. */
+    private fun sendHealthNow() {
+        if (_healthControlReady.value) healthCollector.flush { scope.launch { healthSyncManager.sendNow() } }
+    }
+
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onDestroy() {
@@ -363,6 +433,9 @@ class AncsService : Service() {
         try {
             unregisterReceiver(bluetoothStateReceiver)
         } catch (_: IllegalArgumentException) { }
+        try {
+            unregisterReceiver(batteryReceiver)
+        } catch (_: IllegalArgumentException) { }
         amsMediaSession.release()
         NotificationSettingsStore.setHistoryEnabled(false)
         healthCollector.stop()
@@ -373,6 +446,10 @@ class AncsService : Service() {
         scope.cancel()
         _sharedConnectionState.value = ConnectionState.Idle
         ToolsPages.refreshStatus(this, battery = false)
+    }
+
+    private val batteryReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context, intent: Intent) = WatchTools.onBattery(intent)
     }
 
     /**
@@ -415,10 +492,10 @@ class AncsService : Service() {
                         advertiser.advertise(background = true).collect { device ->
                             // Unbonded devices only get in through the pairing screen
                             if (device.bondState == BluetoothDevice.BOND_BONDED) {
-                                Log.i(TAG, "Bonded iPhone reconnected: ${device.address}")
-                                connectionManager.connect(device, autoReconnect = false)
+                                Log.i(TAG, "Bonded iPhone reconnected")
+                                connectionManager.onIncomingLink(device)
                             } else {
-                                Log.i(TAG, "Ignoring incoming link from unbonded ${device.address}")
+                                Log.i(TAG, "Ignoring incoming link from unbonded device")
                             }
                         }
                     }
@@ -440,6 +517,7 @@ class AncsService : Service() {
     /** Dismisses the call screen, Telecom call and call notification. */
     private fun endActiveCall() {
         activeCallUid = -1
+        HandsFreeChannel.release()
         vibrator.cancel()
         notificationManager.cancel(NOTIFICATION_ID_CALL)
         AncsConnectionService.endActiveCall()
@@ -451,11 +529,11 @@ class AncsService : Service() {
     private fun tryReconnectBonded() {
         val device = connectionManager.getBondedIPhone()
         if (device != null && ReconnectMode.get(this) == ReconnectMode.ADVERTISE) {
-            Log.i(TAG, "Found bonded device: ${device.name ?: device.address}, advertising for it")
+            Log.i(TAG, "Found bonded device, advertising for it")
             connectionManager.allowReconnect()
             startAdvertisingForBondedIPhone()
         } else if (device != null) {
-            Log.i(TAG, "Found bonded device: ${device.name ?: device.address}")
+            Log.i(TAG, "Found bonded device")
             connectionManager.reconnect(device)
         } else {
             Log.i(TAG, "No bonded iPhone found")
@@ -490,6 +568,7 @@ class AncsService : Service() {
                 // Transition the call overlay to "Active on iPhone" state.
                 if (event.isModified && event.isIncomingCall && activeCallUid == event.notificationUid) {
                     Log.i(TAG, "Call MODIFIED (answered on iPhone) uid=${event.notificationUid}")
+                    if (!callOnWatch) HandsFreeChannel.leave()
                     vibrator.cancel()
                     // Cancel the CallStyle notification — no longer ringing
                     notificationManager.cancel(NOTIFICATION_ID_CALL)
@@ -579,6 +658,7 @@ class AncsService : Service() {
                 // Call was answered on iPhone — transition overlay
                 if (activeCallUid != -1L) {
                     Log.i(TAG, "Companion: call answered on iPhone, transitioning overlay")
+                    if (!callOnWatch) HandsFreeChannel.leave()
                     vibrator.cancel()
                     notificationManager.cancel(NOTIFICATION_ID_CALL)
                     AncsConnectionService.endActiveCall()
@@ -592,6 +672,7 @@ class AncsService : Service() {
                 if (activeCallUid != -1L) {
                     Log.i(TAG, "Companion: call ended on iPhone, dismissing overlay")
                     activeCallUid = -1
+                    HandsFreeChannel.release()
                     vibrator.cancel()
                     notificationManager.cancel(NOTIFICATION_ID_CALL)
                     AncsConnectionService.endActiveCall()
@@ -604,7 +685,7 @@ class AncsService : Service() {
     }
 
     private fun handleDataSourceEvent(data: ByteArray) {
-        val notification = dataSourceAssembler.onDataReceived(data)
+        val notification = attributeFetcher.onData(data)
         if (notification != null) {
             scope.launch {
                 postNotification(notification)
@@ -620,33 +701,14 @@ class AncsService : Service() {
         }
     }
 
+    /**
+     * The response comes through dataSourceEvents -> handleDataSourceEvent; this only returns
+     * once it is complete (or given up on), so the next request cannot overlap with it.
+     */
     private suspend fun processAttributeRequest(request: AttributeRequest) {
-        val event = request.event
-
-        // Prepare the assembler to expect this response
-        dataSourceAssembler.expectNotificationAttributes(
-            uid = event.notificationUid,
-            requestedAttributes = request.requestedAttributes,
-            category = event.categoryId,
-            flags = event.eventFlags
-        )
-
-        // Write the Control Point request
-        val cpData = ControlPointWriter.buildGetNotificationAttributes(
-            uid = event.notificationUid,
-            hasPositiveAction = event.hasPositiveAction,
-            hasNegativeAction = event.hasNegativeAction
-        )
-
-        val success = connectionManager.writeControlPoint(cpData)
-        if (!success) {
-            Log.e(TAG, "Failed to write Control Point for uid=${event.notificationUid}")
-            dataSourceAssembler.reset()
+        if (!attributeFetcher.fetch(request.event, request.requestedAttributes)) {
+            Log.w(TAG, "No attributes for uid=${request.event.notificationUid}")
         }
-
-        // The response will come asynchronously via dataSourceEvents -> handleDataSourceEvent
-        // We add a small delay before processing the next request to allow the DS response to complete
-        kotlinx.coroutines.delay(500)
     }
 
     private suspend fun postNotification(notification: AncsNotification) {
@@ -781,6 +843,20 @@ class AncsService : Service() {
             )
         }
 
+        if (!isCall && MessageReply.supports(appId)) {
+            val replyIntent = NotificationActionReceiver.intent(this, NotificationActionReceiver.ACTION_REPLY, notification.uid)
+                .putExtra(NotificationActionReceiver.EXTRA_APP, appId)
+                .putExtra(NotificationActionReceiver.EXTRA_SENDER, notification.title)
+            // Mutable: the system adds the dictated or typed text to it
+            val pending = PendingIntent.getBroadcast(this, notifId + 1_000_000, replyIntent,
+                PendingIntent.FLAG_MUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+            builder.addAction(NotificationCompat.Action.Builder(R.drawable.ic_chat_reply, "Reply", pending)
+                .addRemoteInput(androidx.core.app.RemoteInput.Builder(NotificationActionReceiver.KEY_REPLY).setLabel("Reply").build())
+                .setSemanticAction(NotificationCompat.Action.SEMANTIC_ACTION_REPLY)
+                .setAllowGeneratedReplies(true)
+                .build())
+        }
+
         // Add action buttons if available
         if (notification.positiveActionLabel != null) {
             val positiveIntent = PendingIntent.getBroadcast(
@@ -847,6 +923,8 @@ class AncsService : Service() {
         if (activeCallUid == notification.uid) {
             // Already showing — just update caller name if it changed
             if (callerName != "Incoming Call") {
+                activeCallerName = callerName
+                currentCall = CurrentCall(notification.uid, callerName)
                 AncsConnectionService.activeConnection?.updateCallerName(callerName)
                 // Also update the IncomingCallActivity via broadcast
                 sendBroadcast(Intent(IncomingCallActivity.ACTION_CALLER_NAME_UPDATED).apply {
@@ -858,6 +936,11 @@ class AncsService : Service() {
             return
         }
         activeCallUid = notification.uid
+        activeCallerName = callerName
+        currentCall = CurrentCall(notification.uid, callerName)
+        callOnWatch = false
+        // Its sound can only come to the watch through this channel, so open it while it rings
+        if (handsFree.allowed()) HandsFreeChannel.want(this)
 
         // 1. Report to Telecom framework — self-managed connection allows
         //    our foreground service to launch activities while ringing
@@ -920,7 +1003,44 @@ class AncsService : Service() {
     }
 
 
+    /** True when the call was answered here, with its audio on the watch. */
+    private fun answerOnWatch(uid: Long): Boolean {
+        if (!handsFree.hasCall()) return false
+        // Telecom answers the first ringing call, so this app's own copy of it has to go first
+        AncsConnectionService.endActiveCall()
+        if (callAnswering.answer() != CallAnswering.Route.WATCH) return false
+        Log.i(TAG, "Call answered on the watch through hands-free")
+        callOnWatch = true
+        vibrator.cancel()
+        notificationManager.cancel(NOTIFICATION_ID_CALL)
+        startActivity(Intent(this, ActiveCallActivity::class.java).apply {
+            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
+            putExtra(ActiveCallActivity.EXTRA_CALLER_NAME, activeCallerName)
+            putExtra(ActiveCallActivity.EXTRA_NOTIFICATION_UID, uid)
+            putExtra(ActiveCallActivity.EXTRA_ON_WATCH, true)
+        })
+        return true
+    }
+
     private fun performNotificationAction(uid: Long, actionId: Int) {
+        if (uid == activeCallUid && actionId == AncsConstants.ACTION_POSITIVE.toInt() && handsFree.allowed()) {
+            vibrator.cancel()
+            scope.launch {
+                // Answered quickly, the channel may still be opening
+                val ready = HandsFreeChannel.await(ANSWER_WAIT_MS) { uid != activeCallUid || handsFree.hasCall() }
+                if (uid != activeCallUid || ready && answerOnWatch(uid)) return@launch
+                Log.i(TAG, "No hands-free call to answer; the iPhone answers")
+                performAncsAction(uid, actionId)
+            }
+            return
+        }
+        // A ringing call is always declined through ANCS: Telecom would hang up another call in progress
+        if (uid == ongoingCallUid && actionId == AncsConstants.ACTION_NEGATIVE.toInt() && callOnWatch &&
+            callAnswering.decline() == CallAnswering.Route.WATCH) return
+        performAncsAction(uid, actionId)
+    }
+
+    private fun performAncsAction(uid: Long, actionId: Int) {
         if (!pendingActions.add(uid)) return
         val data = ControlPointWriter.buildPerformNotificationAction(uid, actionId)
         scope.launch {
@@ -999,6 +1119,7 @@ class AncsService : Service() {
                 putExtra(ActiveCallActivity.EXTRA_CALLER_NAME, callerName)
                 putExtra(ActiveCallActivity.EXTRA_NOTIFICATION_UID, notification.uid)
                 putExtra(ActiveCallActivity.EXTRA_END_LABEL, notification.negativeActionLabel)
+                putExtra(ActiveCallActivity.EXTRA_ON_WATCH, callOnWatch)
             },
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )

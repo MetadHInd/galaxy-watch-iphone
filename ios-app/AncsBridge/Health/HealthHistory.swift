@@ -35,6 +35,10 @@ struct HistoryWorkout: Identifiable {
 
 struct HistoryResult {
     var samples: [HistorySample] = []
+    /// Sleep with its stages, and awake spells between them.
+    var stages: [SleepSpan] = []
+    /// Every heartbeat measure of the last day. `samples` only holds the latest.
+    var pulse: [HistorySample] = []
     var workouts: [HistoryWorkout] = []
     var unavailable: Set<HistoryMetric> = []
 }
@@ -136,6 +140,8 @@ struct HistorySnapshot {
     let today: [HistoryMetric: Double]
     let trends: [HistoryMetric: [HistoryBucket]]
     let latestHeartRate: HistorySample?
+    let night: SleepNight?
+    let pulse: HeartLine?
     let workouts: [HistoryWorkout]
     let unavailable: Set<HistoryMetric>
     static let chartMetrics: [HistoryMetric] = [.steps, .flights, .meters, .sleep]
@@ -161,6 +167,9 @@ struct HistorySnapshot {
         }
         return HistorySnapshot(range: range, interval: interval, today: today, trends: trends,
                                latestHeartRate: result.samples.first { $0.metric == .heartRate },
+                               night: SleepNight(result.stages, nonce: nonce, now: now, calendar: calendar),
+                               pulse: HeartLine(result.pulse, nonce: nonce, interval: DateInterval(
+                                start: now.addingTimeInterval(-HealthHistoryReader.heartRateLookback), end: now)),
                                workouts: result.workouts, unavailable: result.unavailable)
     }
 }

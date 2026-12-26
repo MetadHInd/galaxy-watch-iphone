@@ -1,4 +1,6 @@
 import Combine
+import Contacts
+import CoreLocation
 import Foundation
 import UIKit
 
@@ -18,6 +20,8 @@ final class CompanionTools: ObservableObject {
     /// Outbound frame sink supplied by the BLE layer. Called on the main queue.
     var send: ((ToolFrame) -> Void)?
     var discardContact: ((UInt32) -> Void)?
+    /// Largest frame the current link takes.
+    var linkLimit: () -> Int = { 20 }
     // Bind each presented picker to the exact grant and HELLO that opened it.
     @Published private(set) var contactSession = UUID()
 
@@ -32,6 +36,25 @@ final class CompanionTools: ObservableObject {
     @Published private(set) var contactStatus: String?
     private var contactTransfer: (id: UInt32, contact: ToolSelectedContact)?
     private var contactTimer: Timer?
+    @Published private(set) var shareAll: Bool
+    @Published private(set) var bookStatus: String?
+    private var bookTransfer: (id: UInt32, data: Data, count: Int)?
+    private var bookPieces: [ToolFrame] = []
+    /// Which contact each line of the book belongs to, only for those with a photo.
+    private var photoIDs: [UInt32: String] = [:]
+    private var bookPosition = 0
+    private var bookRepeats = 0
+    private static let maxBookRepeats = 100
+    private var bookRequest = UUID()
+    private var bookRetry: DispatchWorkItem?
+    private var bookDeadline: DispatchWorkItem?
+    private var bookAttempts = 0
+    private static let maxBookAttempts = 3
+    /// Wait for the watch's answer, by bytes sent. Assumes a slow link, so a long book is not cut short.
+    var bookTimeout: (Int) -> TimeInterval = { 15 + Double($0) / 2_000 }
+    private let contacts: ContactSource
+    private let defaults: UserDefaults
+    private static let shareAllKey = "tools.shareAllContacts"
     @Published private(set) var cameraReady = false
     @Published private(set) var captureActive = false
     @Published private(set) var ringing = false
@@ -48,12 +71,33 @@ final class CompanionTools: ObservableObject {
     private var lastCameraState: ToolFrame?
     private var phoneID: UInt32
     private var findID: UInt32?
+    @Published private(set) var routeStatus: String?
+    /// The watch's own battery sensor, in Celsius. It is not the temperature of the body.
+    @Published private(set) var watchTemperature: Double?
+    @Published private(set) var watchCharge: WatchCharge?
+    /// Metres, from the watch's barometer and the forecast.
+    @Published private(set) var watchAltitude: Double?
+    @Published private(set) var weather: WeatherNow?
+    let forecast: WeatherCenter
+    let navigator = Navigator()
+    @Published private(set) var shareAgenda: Bool
+    @Published private(set) var agendaStatus: String?
+    private let agenda: AgendaSource
+    private static let shareAgendaKey = "tools.shareAgenda"
+    private var routeID: UInt32?
     private var findTimer: Timer?
     private var observers: [NSObjectProtocol] = []
     private var cancellables = Set<AnyCancellable>()
 
-    init(store: ToolTrustStore = ToolTrustStore()) {
+    init(store: ToolTrustStore = ToolTrustStore(), contacts: ContactSource = PhoneContacts(),
+         agenda: AgendaSource = PhoneAgenda(), forecast: WeatherCenter? = nil, defaults: UserDefaults = .standard) {
         self.store = store
+        self.contacts = contacts
+        self.defaults = defaults
+        shareAll = defaults.bool(forKey: Self.shareAllKey)
+        self.agenda = agenda
+        self.forecast = forecast ?? WeatherCenter(defaults: defaults)
+        shareAgenda = defaults.bool(forKey: Self.shareAgendaKey)
         phoneID = UInt32.random(in: 1...0x7FFF_FFFF)
         trustedPeer = store.trustedPeer
         grants = trustedPeer == nil ? .none : store.grants
@@ -76,6 +120,11 @@ final class CompanionTools: ObservableObject {
                   (0...10).contains(seconds) else { return }
             self.send?(ToolFrame(op: ToolOp.countdown.rawValue, id: id, payload: [UInt8(seconds)]))
         }.store(in: &cancellables)
+        navigator.changed = { [weak self] in self?.sendGuide($0) }
+        self.forecast.$weather.sink { [weak self] weather in
+            self?.weather = weather?.now
+            if let weather { self?.sendWeather(weather) }
+        }.store(in: &cancellables)
         ring.$isRinging
             .sink { [weak self] active in self?.ringing = active }
             .store(in: &cancellables)
@@ -84,6 +133,10 @@ final class CompanionTools: ObservableObject {
         observers.append(center.addObserver(forName: UIApplication.didEnterBackgroundNotification,
                                             object: nil, queue: .main) { [weak self] _ in
             self?.appDidEnterBackground()
+        })
+        observers.append(center.addObserver(forName: .CNContactStoreDidChange, object: nil, queue: .main) { [weak self] _ in
+            // Several changes arrive together while iCloud syncs.
+            self?.scheduleBook(after: 5)
         })
     }
 
@@ -126,7 +179,39 @@ final class CompanionTools: ObservableObject {
             handleCommand(frame, op: op)
         case .result:
             handleWatchResult(frame, peer: peer)
-        case .state, .contact, .clear, .cameraState, .countdown:
+        case .bookNext:
+            guard connectedPeer == peer, bookTransfer?.id == frame.id else { return }
+            handleBookNext(frame.payload)
+        case .watchTemperature:
+            guard connectedPeer == peer else { return }
+            let tenths = Int16(bitPattern: UInt16(frame.payload[0]) | UInt16(frame.payload[1]) << 8)
+            if (-400...1000).contains(tenths) { watchTemperature = Double(tenths) / 10 }
+        case .watchCharge:
+            guard connectedPeer == peer else { return }
+            watchCharge = WatchCharge(frame.payload, at: Date())
+        case .watchAltitude:
+            guard connectedPeer == peer else { return }
+            let metres = Int16(bitPattern: UInt16(frame.payload[0]) | UInt16(frame.payload[1]) << 8)
+            if (-500...9000).contains(metres) { watchAltitude = Double(metres) }
+        case .guideEnd:
+            guard connectedPeer == peer, sessionTrusted else { return }
+            navigator.stop()
+        case .guideView:
+            guard connectedPeer == peer, sessionTrusted else { return }
+            navigator.watchIsLooking(at: MapView(frame.payload))
+        case .mapAsk:
+            guard connectedPeer == peer, sessionTrusted else { return }
+            let key = frame.payload.reversed().reduce(UInt32(0)) { $0 << 8 | UInt32($1) }
+            let drawn = navigator.map?.image(key) != nil
+            Task { @MainActor in RouteStreets.note("asked, have it: \(drawn)") }
+            ContactBook.photo(key: key, image: navigator.map?.image(key), linkLimit: linkLimit(), most: RouteStreets.maxPieces).forEach { sendInfo(.mapTile, $0) }
+        case .photoAsk:
+            guard connectedPeer == peer else { return }
+            answerPhoto(frame.payload)
+        case .infoAsk:
+            guard connectedPeer == peer else { return }
+            if frame.payload[0] == 1 { answerWeather() } else { answerAgenda() }
+        case .state, .contact, .clear, .cameraState, .countdown, .bookStart, .bookData, .route, .weather, .agenda, .photo, .guide, .mapTile:
             return // phone-to-watch only
         }
     }
@@ -191,6 +276,8 @@ final class CompanionTools: ObservableObject {
             pendingReplacesTrust = trustedPeer != nil
         }
         sendState()
+        if let guide = navigator.guide { sendGuide(guide) }
+        syncBook()
     }
 
     private func handleCommand(_ frame: ToolFrame, op: ToolOp) {
@@ -293,6 +380,19 @@ final class CompanionTools: ObservableObject {
             }
             return
         }
+        if let book = bookTransfer, book.id == frame.id {
+            handleBookResult(frame.payload.first.flatMap(ToolResultCode.init), book)
+            return
+        }
+        if frame.id == routeID {
+            routeID = nil
+            switch frame.payload.first.flatMap(ToolResultCode.init) {
+            case .completed: routeStatus = "Sent. Tap Start on the watch."
+            case .unavailable: routeStatus = "The watch has no Google Maps."
+            default: routeStatus = "The watch did not take the route."
+            }
+            return
+        }
         guard frame.id == findID else { return }
         if frame.payload.first != ToolResultCode.completed.rawValue {
             stopFindWatch(sendStop: false)
@@ -305,6 +405,8 @@ final class CompanionTools: ObservableObject {
     func confirmPendingPeer() {
         guard let peer = pendingPeer else { return }
         // Creates only this peer's record (grants none unless already stored for it). Never copies grants.
+        // Another watch needs its own yes before it gets the whole address book.
+        if trustedPeer != peer { storeShareAll(false) }
         store.trustedPeer = peer
         refreshTrust()
         pendingPeer = nil
@@ -313,6 +415,7 @@ final class CompanionTools: ObservableObject {
         if connectedPeer == peer {
             sessionTrusted = true
             sendState()
+            syncBook()
         }
     }
 
@@ -337,6 +440,7 @@ final class CompanionTools: ObservableObject {
         }
         store.grants = grants
         sendState()
+        if kind == .contacts { syncBook() }
     }
 
     /// Removes trust, grants and selected contacts. Sends CLEAR and STATE 0 when connected.
@@ -349,6 +453,8 @@ final class CompanionTools: ObservableObject {
         ring.stop()
         stopFindWatch(sendStop: false)
         clearTransfer()
+        resetBook()
+        storeShareAll(false)
         selectedContacts = []
 
         trustedPeer = nil
@@ -365,6 +471,74 @@ final class CompanionTools: ObservableObject {
 
     func cancelCapture() {
         camera.cancel()
+    }
+
+    // MARK: - Route
+
+    private func sendGuide(_ guide: Guide?) {
+        guard sessionTrusted else { return }
+        if let guide { sendInfo(.guide, guide.payload(imperial: Locale.current.measurementSystem == .us)) } else { sendInfo(.guideEnd, []) }
+    }
+
+    var canSendRoute: Bool { sessionTrusted && connectedPeer != nil }
+
+    func sendRoute(mode: RouteMode, to point: CLLocationCoordinate2D) {
+        guard canSendRoute, let payload = RouteLink.payload(mode: mode, latitude: point.latitude, longitude: point.longitude) else { return }
+        let id = nextPhoneID()
+        routeID = id
+        routeStatus = "Sending…"
+        send?(ToolFrame(op: ToolOp.route.rawValue, id: id, payload: payload))
+    }
+
+    func clearRouteStatus() { routeStatus = nil }
+
+    // MARK: - Weather and calendar
+
+    /// The watch usually asks with the app in the background, where iOS gives only a few seconds.
+    private func answerWeather() {
+        guard forecast.place != nil else { sendInfo(.weather, [InfoStatus.notSet.rawValue]); return }
+        let peer = connectedPeer
+        let task = UIApplication.shared.beginBackgroundTask(withName: "weather")
+        forecast.refresh { [weak self] weather in
+            if let self, self.connectedPeer == peer {
+                if let weather { self.sendWeather(weather) } else { self.sendInfo(.weather, [InfoStatus.failed.rawValue]) }
+            }
+            UIApplication.shared.endBackgroundTask(task)
+        }
+    }
+
+    private func sendWeather(_ weather: Weather) {
+        sendInfo(.weather, weather.payload(fahrenheit: Locale.current.measurementSystem == .us))
+    }
+
+    /// The calendar is private: it needs the confirmed code and its own switch.
+    private func answerAgenda() {
+        guard sessionTrusted, shareAgenda else { sendInfo(.agenda, [InfoStatus.notSet.rawValue]); return }
+        guard agenda.allowed else { sendInfo(.agenda, [InfoStatus.notAllowed.rawValue]); return }
+        let id = helloID
+        agenda.next { [weak self] items in
+            guard let self, self.helloID == id, self.sessionTrusted, self.shareAgenda else { return }
+            self.sendInfo(.agenda, Agenda.payload(items, limit: min(self.linkLimit(), 512) - 6))
+        }
+    }
+
+    private func sendInfo(_ op: ToolOp, _ payload: [UInt8]) {
+        guard connectedPeer != nil, let id = helloID else { return }
+        send?(ToolFrame(op: op.rawValue, id: id, payload: payload))
+    }
+
+    func setShareAgenda(_ on: Bool) {
+        shareAgenda = on
+        defaults.set(on, forKey: Self.shareAgendaKey)
+        agendaStatus = nil
+        guard on else { sendInfo(.agenda, [InfoStatus.notSet.rawValue]); return }
+        Task { @MainActor [weak self] in
+            guard let self else { return }
+            let allowed = await self.agenda.requestAccess()
+            guard self.shareAgenda else { return }
+            self.agendaStatus = allowed ? nil : "Calendar access is off. Allow it in Settings, Apps, WearBridge."
+            self.answerAgenda()
+        }
     }
 
     // MARK: - Ring and find
@@ -437,10 +611,147 @@ final class CompanionTools: ObservableObject {
     func clearContacts() {
         contactSession = UUID()
         clearTransfer()
+        resetBook()
         selectedContacts.removeAll()
         if sessionTrusted {
             send?(ToolFrame(op: ToolOp.clear.rawValue, id: nextPhoneID(), payload: []))
         }
+    }
+
+    // MARK: - Whole address book
+
+    /// Shares every contact with the trusted watch, or stops and clears them there.
+    func setShareAll(_ enabled: Bool) {
+        guard enabled else {
+            storeShareAll(false)
+            clearContacts()
+            return
+        }
+        contacts.requestAccess { [weak self] granted in
+            guard let self else { return }
+            guard granted else {
+                self.bookStatus = "Allow Contacts for WearBridge in iPhone Settings."
+                return
+            }
+            self.storeShareAll(true)
+            if self.grants.contacts { self.syncBook() } else { self.setGrant(.contacts, true) }
+        }
+    }
+
+    private func storeShareAll(_ enabled: Bool) {
+        shareAll = enabled
+        defaults.set(enabled, forKey: Self.shareAllKey)
+    }
+
+    private func scheduleBook(after seconds: TimeInterval) {
+        bookRetry?.cancel()
+        let work = DispatchWorkItem { [weak self] in self?.syncBook() }
+        bookRetry = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + seconds, execute: work)
+    }
+
+    /// Announces the current book. The watch answers whether it still needs the data.
+    private func syncBook() {
+        guard shareAll, sessionTrusted, grants.contacts, connectedPeer != nil, contacts.hasAccess else { return }
+        let request = UUID()
+        bookRequest = request
+        contacts.all { [weak self] entries in
+            guard let self, self.bookRequest == request, self.shareAll, self.sessionTrusted, self.grants.contacts else { return }
+            guard let entries else { self.bookStatus = "Contacts could not be read."; return }
+            self.photoIDs = Dictionary(entries.compactMap { entry in entry.photoID.map { (ContactBook.key(entry), $0) } }, uniquingKeysWith: { first, _ in first })
+            let data = ContactBook.encode(entries)
+            let id = self.nextPhoneID()
+            self.bookTransfer = (id, data, data.lazy.filter { $0 == 10 }.count)
+            self.bookStatus = "Sending contacts…"
+            self.awaitBookResult(id: id, bytes: 0)
+            self.send?(ContactBook.start(id: id, data: data))
+        }
+    }
+
+    /// Without an answer the transfer starts over: the watch may have missed part of it.
+    private func awaitBookResult(id: UInt32, bytes: Int) {
+        bookDeadline?.cancel()
+        let work = DispatchWorkItem { [weak self] in
+            guard let self, self.bookTransfer?.id == id else { return }
+            self.bookTransfer = nil
+            self.retryBook()
+        }
+        bookDeadline = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + bookTimeout(bytes), execute: work)
+    }
+
+    private func retryBook() {
+        bookAttempts += 1
+        if bookAttempts < Self.maxBookAttempts {
+            syncBook()
+        } else {
+            bookAttempts = 0
+            bookStatus = "The watch did not take the contacts. Turn this off and on to retry."
+        }
+    }
+
+    /// The watch asks for one photo at a time, for the names on its screen.
+    private func answerPhoto(_ payload: [UInt8]) {
+        guard shareAll, sessionTrusted, grants.contacts, let id = helloID else { return }
+        let key = payload.reversed().reduce(UInt32(0)) { $0 << 8 | UInt32($1) }
+        let answer = { [weak self] (image: Data?) in
+            guard let self, self.helloID == id, self.sessionTrusted, self.shareAll, self.grants.contacts else { return }
+            ContactBook.photo(key: key, image: image, linkLimit: self.linkLimit()).forEach { self.sendInfo(.photo, $0) }
+        }
+        if let contact = photoIDs[key] { contacts.photo(contact, answer) } else { answer(nil) }
+    }
+
+    /// The watch has everything before `next`.
+    private func handleBookNext(_ payload: [UInt8]) {
+        guard let book = bookTransfer, payload.count == 2 else { return }
+        let next = Int(payload[0]) | Int(payload[1]) << 8
+        if next <= bookPosition { bookRepeats += 1 }
+        guard bookRepeats <= Self.maxBookRepeats else {
+            bookDeadline?.cancel()
+            bookTransfer = nil
+            return retryBook()
+        }
+        sendBookPieces(from: next, id: book.id)
+    }
+
+    private func sendBookPieces(from next: Int, id: UInt32) {
+        guard let range = ContactBook.window(from: next, count: bookPieces.count) else { return }
+        bookPosition = next
+        awaitBookResult(id: id, bytes: bookPieces[range].reduce(0) { $0 + $1.payload.count })
+        bookPieces[range].forEach { send?($0) }
+    }
+
+    private func handleBookResult(_ code: ToolResultCode?, _ book: (id: UInt32, data: Data, count: Int)) {
+        switch code {
+        case .unavailable:
+            guard let pieces = ContactBook.pieces(id: book.id, data: book.data, linkLimit: linkLimit()) else { fallthrough }
+            bookPieces = pieces
+            bookPosition = 0
+            bookRepeats = 0
+            sendBookPieces(from: 0, id: book.id)
+        case .completed:
+            bookDeadline?.cancel()
+            bookAttempts = 0
+            bookTransfer = nil
+            bookStatus = "\(book.count) \(book.count == 1 ? "number" : "numbers") on the watch"
+        case .failed:
+            bookDeadline?.cancel()
+            bookTransfer = nil
+            retryBook()
+        default:
+            bookDeadline?.cancel()
+            bookAttempts = 0
+            bookTransfer = nil
+            bookStatus = "The watch did not take the contacts. Turn this off and on to retry."
+        }
+    }
+
+    private func resetBook() {
+        bookRequest = UUID()
+        bookDeadline?.cancel()
+        bookAttempts = 0
+        bookTransfer = nil
+        bookStatus = nil
     }
 
     // MARK: - Helpers
@@ -452,10 +763,14 @@ final class CompanionTools: ObservableObject {
     private func resetSession() {
         contactSession = UUID()
         clearTransfer()
+        resetBook()
         invalidateCamera()
         ring.stop()
         stopFindWatch(sendStop: false)
         selectedContacts = []
+        watchTemperature = nil
+        watchCharge = nil
+        watchAltitude = nil
         sessionTrusted = false
     }
 

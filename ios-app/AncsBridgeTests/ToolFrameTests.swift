@@ -147,7 +147,7 @@ final class ToolFrameTests: XCTestCase {
         XCTAssertEqual(ToolOp(rawValue: 20), .videoStart)
         XCTAssertEqual(ToolOp(rawValue: 21), .videoStop)
         XCTAssertNil(ToolOp(rawValue: 15))
-        XCTAssertNil(ToolOp(rawValue: 22))
+        XCTAssertNil(ToolOp(rawValue: 39))
     }
 
     func testCameraExtensionFixturesEncode() {

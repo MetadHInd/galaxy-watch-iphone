@@ -24,8 +24,12 @@
 
 - `autoConnect=true` in `connectGatt()` for bonded devices (chipset whitelist, battery efficient)
 - **`ReconnectMode`** (SharedPreferences `wearbridge`/`reconnect_mode`) is set by the pairing path: companion-app pairing → `AUTO_CONNECT` (default, everything below); **Pair Without App** → `ADVERTISE`
-- `ADVERTISE` mode: `AncsAdvertiser` advertises ANCS service solicitation (name in the scan response) while Disconnected/Error, restarted every 60 s; a bonded iPhone linking into its GATT server gets `connect(autoReconnect = false)`. `scheduleReconnect()` and `onBluetoothOn()` do nothing in this mode. User Disconnect stops advertising (`isUserDisconnected`) until the app reopens or Reconnect is tapped
+- `ADVERTISE` mode: `AncsAdvertiser` advertises ANCS service solicitation (name in the scan response) while Disconnected/Error, restarted every 60 s; a bonded iPhone linking into its GATT server gets `onIncomingLink()`. `scheduleReconnect()` and `onBluetoothOn()` do nothing in this mode. User Disconnect stops advertising (`isUserDisconnected`) until the app reopens or Reconnect is tapped
 - Exponential backoff: 3s → 6s → 12s → 30s cap
+- Bonded but no ANCS (`AncsDiscoveryRetries`): two retries 2 s apart. A device that gave an ANCS session before then keeps retrying at 3, 6, 12, 24 and 30 s; any other one ends in "Not an iPhone"
+- `onServiceChanged` on a connected, bonded link → rediscovery after 1 s, so opening the iOS app after connecting starts health, tools and call state
+- Android can miss that notice in the first session after pairing and serve the old service list. A companion subscription failing with invalid handle drops the link once (`StaleServiceList`), which makes Android read the list again
+- An ANCS service without its subscription descriptors counts as missing ANCS and follows the same retries
 - `START_STICKY` service + `BootReceiver` for persistence
 - `getBondedIPhone()` matches device names containing "iPhone", "AncsBrid", "AncsBridge", "WearBrid", "WearBridge"
 - GAP Device Name characteristic (0x2A00) read after ANCS connects for real iPhone name
@@ -36,7 +40,7 @@
 ## Silent/Pre-existing Notification Handling
 
 - Pre-existing notifications (`EVENT_FLAG_PRE_EXISTING`) are skipped at NS event level — no GATT writes, no haptics
-- 60-second reconnection grace period skips all non-call NS events to avoid vibration storms
+- 10-second reconnection grace period skips all non-call NS events to avoid vibration storms
 - **Never use `setNotificationSilent()`** — it kills heads-up overlays on Wear OS (sole exception: the call-in-progress ongoing notification)
 
 ## Notification Channels
@@ -54,6 +58,12 @@ Current channels: `service` (LOW), `incoming_call`, `messages`, `email`, `social
 5. Answer/Decline sends ANCS action back to iPhone
 6. Fallback: CallStyle notification + direct `startActivity()` if Telecom rejects
 
+### Calls through the watch (hands-free)
+
+Wear OS can act as a Bluetooth hands-free device for the iPhone. Answered through `TelecomManager.acceptRingingCall()` the audio goes to the watch; answered through ANCS it stays on the iPhone. `CallAnswering` picks the first when `isInManagedCall` is true (not `isInCall`, which counts this app's own ringing connection) and ends the self-managed connection before answering. Cellular calls only: WhatsApp calls never reach the hands-free link.
+
+The link is open only while a call rings, is dialled or lasts: `CallChannel` decides (pure), `HandsFreeChannel` asks the hidden `BluetoothHeadsetClient.connect/disconnect`. The watch must allow both once through `hidden_api_blacklist_exemptions` (`scripts/instalar-reloj.sh`); otherwise calls stay on the iPhone. Not yet tried with a real call.
+
 ## Call State Dismissal (Three Layers)
 
 When a call is answered on the iPhone, the watch overlay transitions from "Incoming Call" to "Active on iPhone" (auto-dismisses in 5s). Three detection layers:
@@ -70,11 +80,13 @@ When a call is answered on the iPhone, the watch overlay transitions from "Incom
 | Quick Reply | `A0E3D5B3-4C6F-4E8A-9B2D-7F1E3A5C8D0B` | Write — watch sends `"callerName\|replyText"` |
 | Call State | `A0E3D5B4-4C6F-4E8A-9B2D-7F1E3A5C8D0B` | Read/Notify — iPhone pushes call state (0x00=idle, 0x01=ringing, 0x02=active, 0x03=ended) |
 
+B2, B3 and B4 require an encrypted link, like B5, B6 and B7. The watch only uses them once `BOND_BONDED`. A service restored by iOS with the old open permissions is removed and published again.
+
 ## Quick Reply Flow
 
 1. Watch: user taps quick reply → ANCS negative action + BLE write to quick reply characteristic
 2. iPhone: `PeripheralManager` receives write → `QuickReplyLauncher` opens `shortcuts://run-shortcut?name=WearBridge%20Reply&input=text&text=…` (`&`, `=`, `+` percent-encoded)
-3. iOS only opens URLs from the foreground: with the app in the background (the usual case), the reply becomes a local notification and tapping it runs the shortcut
+3. iOS only opens URLs from the foreground: with the app in the background (the usual case), the reply becomes a generic local notification and tapping it runs the shortcut. The name and text stay in memory (5 at most) and are lost if the app restarts
 4. User creates iOS Shortcut "WearBridge Reply" to send SMS/iMessage with the input text
 5. The reply list edited in the iOS app is not synced: the watch offers its built-in list (`IncomingCallActivity.QUICK_REPLIES`)
 

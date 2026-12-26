@@ -118,6 +118,25 @@ class BatteryComplicationService : ShortTextToolsComplicationService() {
     )
 }
 
+/** Temperature outside, from the iPhone's forecast. */
+class WeatherComplicationService : ShortTextToolsComplicationService() {
+    override fun liveSpec(): ShortSpec {
+        android.os.Handler(android.os.Looper.getMainLooper()).post { WatchTools.askWeather() }
+        val weather = WatchTools.weather?.takeUnless { it.isOld(System.currentTimeMillis()) }
+        val degrees = weather?.let { it.degrees(it.celsius) }
+        return ShortSpec(
+            text = degrees ?: "--°",
+            description = weather?.let { "$degrees, ${WatchWeather.title(it.code)}" } ?: "Weather unknown",
+            page = ToolsPages.PAGE_WEATHER,
+            requestCode = REQUEST_WEATHER,
+            validMs = 3 * 3_600_000L,
+        )
+    }
+
+    // Synthetic value for the picker only
+    override fun previewSpec() = ShortSpec("21°", "Weather 21 degrees (preview)", ToolsPages.PAGE_WEATHER, REQUEST_WEATHER)
+}
+
 /** Bridge link state from the shared connection flow. Validity 10 minutes. */
 class ConnectionComplicationService : ShortTextToolsComplicationService() {
     override fun liveSpec(): ShortSpec {
@@ -196,3 +215,4 @@ private const val REQUEST_FIND = 0x7102
 private const val REQUEST_BATTERY = 0x7103
 private const val REQUEST_CONNECTION = 0x7104
 private const val REQUEST_SYNC = 0x7105
+private const val REQUEST_WEATHER = 0x7106

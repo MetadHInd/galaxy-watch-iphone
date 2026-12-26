@@ -40,6 +40,8 @@ object ToolsPages {
     const val PAGE_CAMERA = "camera"
     const val PAGE_FIND = "find"
     const val PAGE_STATUS = "status"
+    const val PAGE_WEATHER = "weather"
+    const val PAGE_GUIDE = "guide_route"
 
     /** Local watch battery from the sticky ACTION_BATTERY_CHANGED broadcast; null when unknown. */
     fun batteryPercent(context: Context): Int? {
@@ -69,6 +71,14 @@ object ToolsPages {
         val source = if (battery) BatteryComplicationService::class.java else ConnectionComplicationService::class.java
         runCatching {
             ComplicationDataSourceUpdateRequester.create(context, ComponentName(context, source)).requestUpdateAll()
+        }
+    }
+
+    /** A new forecast came: the tile and the watch face show it. */
+    fun refreshWeather(context: Context) {
+        runCatching { TileService.getUpdater(context).requestUpdate(WeatherTileService::class.java) }
+        runCatching {
+            ComplicationDataSourceUpdateRequester.create(context, ComponentName(context, WeatherComplicationService::class.java)).requestUpdateAll()
         }
     }
 
@@ -168,6 +178,27 @@ class DeviceStatusTileService : ToolsPageTileService(
         /** Matches the 5 minute refresh interval for status values. */
         private const val STATUS_FRESHNESS_MS = 5 * 60_000L
     }
+}
+
+/** The sky now, one swipe away from the watch face. */
+class WeatherTileService : ToolsPageTileService(
+    page = ToolsPages.PAGE_WEATHER,
+    title = "Weather",
+    subtitle = "Tap to open",
+) {
+    override fun rows(): List<LayoutElementBuilders.LayoutElement> {
+        android.os.Handler(android.os.Looper.getMainLooper()).post { WatchTools.askWeather() }
+        val weather = WatchTools.weather?.takeUnless { it.isOld(System.currentTimeMillis()) } ?: return super.rows()
+        return buildList {
+            add(tileText(weather.place, 13f, argb = SUBTEXT_ARGB))
+            add(tileText(weather.degrees(weather.celsius), 40f, bold = true))
+            add(tileText(WatchWeather.title(weather.code), 16f))
+            weather.days.firstOrNull()?.let { add(tileText("↑${weather.degrees(it.high)}  ↓${weather.degrees(it.low)}  ${it.rain}%", 14f)) }
+            add(tileText("${weather.elevation} m", 12f, argb = SUBTEXT_ARGB))
+        }
+    }
+
+    override fun freshnessMillis(): Long? = 30 * 60_000L
 }
 
 /** Legacy tile kept for users who already added it. Opens the Tools screen. */
