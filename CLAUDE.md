@@ -4,9 +4,9 @@ Uso personal, sin tiendas ni TestFlight. Objetivo: notificaciones, avisos de lla
 
 Base: https://github.com/jjspscl/WearBridge (MIT, conservar atribución), desde el commit `eee6fb7`. El remoto se llama `upstream` y tiene el push desactivado.
 
-Estado completo del proyecto: `docs/personal/resumen-maestro.md`.
+**Empieza siempre por `docs/personal/resumen-maestro.md`:** es la guía del proyecto (qué hace, cómo funciona, qué está comprobado, qué falta y en qué orden). Al cambiar algo que diga ese resumen, actualízalo en el mismo cambio.
 
-Lee primero: `README.md`, `HANDOFF.md`, `docs/health/health-ble-protocol.md`, `docs/companion-protocol.md` y las notas técnicas de `.claude/CLAUDE.md` y `.claude/rules/`. Si `README.md` y `HANDOFF.md` se contradicen sobre pruebas en físico, manda `HANDOFF.md`.
+Después, según la tarea: `README.md`, `HANDOFF.md`, `docs/health/health-ble-protocol.md`, `docs/companion-protocol.md` y las notas técnicas de `.claude/CLAUDE.md` y `.claude/rules/`. Si `README.md` y `HANDOFF.md` se contradicen sobre pruebas en físico, manda `HANDOFF.md`.
 
 ## Estructura
 - `wearos-app/`: Kotlin + Compose, minSdk 33, compileSdk 36, JDK 17.
