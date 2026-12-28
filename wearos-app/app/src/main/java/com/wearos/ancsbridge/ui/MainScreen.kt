@@ -1,9 +1,12 @@
 package com.wearos.ancsbridge.ui
 
+import com.wearos.ancsbridge.R
+import com.wearos.ancsbridge.say
 import android.Manifest
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.DirectionsWalk
@@ -16,8 +19,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.LifecycleStartEffect
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -41,7 +45,7 @@ private fun Menu(title: String, action: String? = null, run: () -> Unit = {},
     val list: @Composable BoxScope.(PaddingValues) -> Unit = { padding ->
         TransformingLazyColumn(state = state, contentPadding = padding,
             modifier = Modifier.fillMaxSize().padding(horizontal = 10.dp)) {
-            item { ListHeader { Text(title) } }
+            item { Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) { Title(title) } }
             content()
         }
     }
@@ -52,16 +56,10 @@ private fun Menu(title: String, action: String? = null, run: () -> Unit = {},
 }
 
 @Composable
-private fun Note(text: String) {
-    Text(text, textAlign = TextAlign.Center, style = MaterialTheme.typography.bodyMedium,
-        modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp))
-}
-
-@Composable
 fun StartupPermissionScreen(openSettings: () -> Unit) {
     AppScaffold {
-        Menu("WearBridge", "App settings", openSettings) {
-            item { Note("Allow Nearby devices and Notifications to connect to your iPhone.") }
+        Menu("WearBridge", say(R.string.menu_settings), openSettings) {
+            item { Hint(say(R.string.menu_permissions)) }
         }
     }
 }
@@ -101,33 +99,35 @@ fun MainScreen(viewModel: MainViewModel, onPairWithoutApp: () -> Unit, initialPa
                 entry("alerts") { LocalActions { NotificationSettingsScreen(back) } }
                 entry("replies") { CallReplySettings(back) }
                 entry("contacts") { ContactsScreen() }
+                entry("chat") { ChatScreen(back) }
+                entry("shared") { SharedScreen() }
                 entry("guide_route") { GuideScreen(back) }
                 entry("weather") { WeatherScreen() }
                 entry("agenda") { AgendaScreen() }
                 entry("battery") {
-                    Menu("Background access", "Review", onBattery) {
-                        item { Note("If alerts stop when the screen is off, allow WearBridge to run in the background. This may increase battery use.") }
+                    Menu(say(R.string.menu_background), say(R.string.menu_review), onBattery) {
+                        item { Hint(say(R.string.menu_background_hint)) }
                     }
                 }
                 entry("status") { DeviceStatusScreen(viewModel, back) }
                 entry("health") {
-                    Menu("Health access", "Review", onRequestHealth) {
-                        item { Note("Motion measures activity. Heart rate needs sensor access, including in the background.") }
-                        item { Note("Health Connect can share sleep and workouts when available. Skip any optional permission.") }
+                    Menu(say(R.string.menu_health), say(R.string.menu_review), onRequestHealth) {
+                        item { Hint(say(R.string.menu_health_hint)) }
+                        item { Hint(say(R.string.menu_health_connect_hint)) }
                     }
                 }
                 entry("clear") {
-                    Menu("Clear alerts?") {
-                        item { Note("Remove alerts on this watch only.") }
-                        item { Button(onClick = { viewModel.clearAllNotifications(); back() }) { Text("Clear alerts") } }
-                        item { FilledTonalButton(onClick = back) { Text("Cancel") } }
+                    Menu(say(R.string.menu_clear_ask)) {
+                        item { Hint(say(R.string.menu_clear_hint)) }
+                        item { WideButton(say(R.string.menu_clear), Ink.FillRed) { viewModel.clearAllNotifications(); back() } }
+                        item { WideButton(say(R.string.cancel), run = back) }
                     }
                 }
                 entry("disconnect") {
-                    Menu("Disconnect?") {
-                        item { Note("Notifications and sync will pause until you reconnect.") }
-                        item { Button(onClick = { viewModel.disconnect(); back() }) { Text("Disconnect") } }
-                        item { FilledTonalButton(onClick = back) { Text("Cancel") } }
+                    Menu(say(R.string.menu_disconnect_ask)) {
+                        item { Hint(say(R.string.menu_disconnect_hint)) }
+                        item { WideButton(say(R.string.menu_disconnect), Ink.FillRed) { viewModel.disconnect(); back() } }
+                        item { WideButton(say(R.string.cancel), run = back) }
                     }
                 }
             }
@@ -135,13 +135,9 @@ fun MainScreen(viewModel: MainViewModel, onPairWithoutApp: () -> Unit, initialPa
     }
 }
 
-/** One big button per thing the watch can do, with a line that says what it is for. */
-private fun TransformingLazyColumnScope.action(name: String, detail: String, image: ImageVector, run: () -> Unit) {
-    item {
-        FilledTonalButton(onClick = run, modifier = Modifier.fillMaxWidth(),
-            secondaryLabel = { Text(detail, maxLines = 2) },
-            icon = { Icon(image, contentDescription = null) }) { Text(name) }
-    }
+/** One card per thing the watch can do, with a line that says what it is for. */
+private fun TransformingLazyColumnScope.action(name: String, detail: String, image: ImageVector, color: Color, run: () -> Unit) {
+    item { OpenCard(name, detail, image, color, run) }
 }
 
 @Composable
@@ -192,37 +188,17 @@ private fun Today(model: MainViewModel) {
     val blocked by model.healthMtuBlocked.collectAsStateWithLifecycle()
     val stats by TodayStats.state.collectAsStateWithLifecycle()
     val altitude = rememberAltitude(WatchTools.weather)
-    Menu("Today") {
-        for (figure in todayFigures(stats)) item {
-            Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp),
-                horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
-                Icon(figure.image, contentDescription = null, tint = figure.color, modifier = Modifier.size(28.dp))
-                Column {
-                    Text(figure.value, style = MaterialTheme.typography.titleLarge)
-                    Text(figure.name, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
-            }
-        }
-        altitude?.let { metres ->
-            item {
-                Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp),
-                    horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Icon(Icons.Rounded.Terrain, contentDescription = null, tint = Color(0xFFA7D88F), modifier = Modifier.size(28.dp))
-                    Column {
-                        Text("$metres m", style = MaterialTheme.typography.titleLarge)
-                        Text("altitude", color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    }
-                }
-            }
-        }
-        if (blocked) item { Note("Some records are waiting for a larger Bluetooth packet. Reconnect to retry.") }
+    Menu(say(R.string.today)) {
+        for (figure in todayFigures(stats)) item { FigureCard(figure.name, figure.value, null, figure.image, figure.color) }
+        altitude?.let { metres -> item { FigureCard(say(R.string.altitude), say(R.string.metres, metres), null, Icons.Rounded.Terrain, Color(0xFFA7D88F)) } }
+        if (blocked) item { Hint(say(R.string.today_blocked)) }
         item {
             val current = state
-            Note(when (current) {
-                is ConnectionState.Connected -> "Connected to ${current.deviceName ?: "iPhone"}"
-                is ConnectionState.Bonding -> "Confirm pairing on iPhone"
-                is ConnectionState.Connecting -> "Connecting…"
-                else -> "iPhone is not nearby"
+            Hint(when (current) {
+                is ConnectionState.Connected -> say(R.string.today_connected, current.deviceName ?: "iPhone")
+                is ConnectionState.Bonding -> say(R.string.today_confirm)
+                is ConnectionState.Connecting -> say(R.string.connecting)
+                else -> say(R.string.today_away)
             })
         }
     }
@@ -234,10 +210,10 @@ internal fun todayFigures(stats: TodayStats, day: Long = java.time.LocalDate.now
     val now = stats.on(day)
     fun text(format: String, vararg values: Any) = format.format(java.util.Locale.US, *values)
     return listOf(
-        Figure(text("%,d", now.steps ?: 0), "steps", Icons.AutoMirrored.Rounded.DirectionsWalk, Color(0xFF22C55E)),
-        Figure(now.distanceM?.let { text("%.2f km", it / 1000) } ?: "Walk to start", "distance", Icons.Rounded.Route, Color(0xFF60A5FA)),
-        Figure(now.bpm?.let { "$it bpm" } ?: "Wear the watch", "heart rate", Icons.Rounded.Favorite, Color(0xFFF87171)),
-        Figure(now.sleepMinutes?.let { "${it / 60} h ${it % 60} min" } ?: "Wear it tonight", "sleep", Icons.Rounded.Bedtime, Color(0xFFA78BFA))
+        Figure(text("%,d", now.steps ?: 0), say(R.string.today_steps), Icons.AutoMirrored.Rounded.DirectionsWalk, Color(0xFF22C55E)),
+        Figure(now.distanceM?.let { text("%.2f km", it / 1000) } ?: say(R.string.today_walk), say(R.string.today_distance), Icons.Rounded.Route, Color(0xFF60A5FA)),
+        Figure(now.bpm?.let { say(R.string.today_bpm, it) } ?: say(R.string.today_wear), say(R.string.today_heart), Icons.Rounded.Favorite, Color(0xFFF87171)),
+        Figure(now.sleepMinutes?.let { "${it / 60} h ${it % 60} min" } ?: say(R.string.today_wear_tonight), say(R.string.today_sleep), Icons.Rounded.Bedtime, Color(0xFFA78BFA))
     )
 }
 
@@ -254,22 +230,22 @@ private fun musicScreen(context: Context): Intent? = listOf(
 
 @Composable
 private fun Guide() {
-    Menu("What can I do?") {
+    Menu(say(R.string.guide_title)) {
         for ((name, detail) in listOf(
-            "Read messages" to "Alerts from your iPhone appear here. Swipe down or up to see them again.",
-            "Reply" to "Open a Messages or WhatsApp alert and tap Reply. Speak or type. Then tap the alert on your iPhone to send it.",
-            "Answer calls" to "Tap the green button. You talk through the watch when its hands-free link is on. If not, the iPhone answers.",
-            "Call someone" to "Open Call and choose a contact. Tap A–Z to jump to a letter.",
-            "Weather" to "The forecast from your iPhone, and the altitude from the watch's own sensor.",
-            "Calendar" to "Your next events and reminders. Turn it on in WearBridge on your iPhone.",
-            "Music" to "Play something on your iPhone and control it from here.",
-            "Maps" to "On your iPhone choose a place in Where to? and tap Go: the next turn appears here with the iPhone's location. Google Maps on the watch uses its own GPS, which is slow indoors.",
-            "Health" to "Steps and heart rate go to Apple Health while the watch is near your iPhone.",
-            "Sleep" to "Wear the watch to bed, charged. Your sleep reaches Apple Health after you wake up."
+            say(R.string.guide_read) to say(R.string.guide_read_text),
+            say(R.string.guide_reply) to say(R.string.guide_reply_text),
+            say(R.string.guide_answer) to say(R.string.guide_answer_text),
+            say(R.string.guide_call) to say(R.string.guide_call_text),
+            say(R.string.home_weather) to say(R.string.guide_weather_text),
+            say(R.string.home_calendar) to say(R.string.guide_calendar_text),
+            say(R.string.home_music) to say(R.string.guide_music_text),
+            say(R.string.home_maps) to say(R.string.guide_maps_text),
+            say(R.string.guide_health) to say(R.string.guide_health_text),
+            say(R.string.today_sleep) to say(R.string.guide_sleep_text)
         )) item {
-            Column(Modifier.fillMaxWidth().padding(vertical = 6.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                Text(name, style = MaterialTheme.typography.titleMedium)
-                Text(detail, textAlign = TextAlign.Center, style = MaterialTheme.typography.bodyMedium)
+            Column(Modifier.fillMaxWidth().card(Ink.FillBlue).padding(horizontal = 14.dp, vertical = 10.dp)) {
+                Text(name, fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
+                Text(detail, color = Ink.Quiet, fontSize = 14.sp, lineHeight = 17.sp)
             }
         }
     }
@@ -278,18 +254,18 @@ private fun Guide() {
 @Composable
 private fun Settings(model: MainViewModel, open: (String) -> Unit) {
     val state by model.connectionState.collectAsStateWithLifecycle()
-    Menu("More") {
-        action("What can I do?", "Messages, calls and more", Icons.Rounded.Lightbulb) { open("guide") }
-        action("Alerts", "Choose apps and vibration", Icons.Rounded.Notifications) { open("alerts") }
-        action("Call replies", "Texts for calls you decline", Icons.AutoMirrored.Rounded.Message) { open("replies") }
-        action("Clear alerts", "Only on this watch", Icons.Rounded.ClearAll) { open("clear") }
-        action("Status", "Battery, sync and signal", Icons.Rounded.PhoneIphone) { open("status") }
-        action("Tools", "Pairing code and access", Icons.Rounded.Build) { open("tools") }
-        action("Health access", "Sensors and Health Connect", Icons.Rounded.Favorite) { open("health") }
-        action("Background", "Keep alerts with the screen off", Icons.Rounded.BatteryFull) { open("battery") }
-        action("Pair", "Add or change iPhone", Icons.Rounded.Add) { open("pair") }
+    Menu(say(R.string.home_more)) {
+        action(say(R.string.guide_title), say(R.string.more_guide_text), Icons.Rounded.Lightbulb, Color(0xFFB45309)) { open("guide") }
+        action(say(R.string.home_alerts), say(R.string.more_alerts_text), Icons.Rounded.Notifications, Color(0xFFC2410C)) { open("alerts") }
+        action(say(R.string.more_replies), say(R.string.more_replies_text), Icons.AutoMirrored.Rounded.Message, Color(0xFF15803D)) { open("replies") }
+        action(say(R.string.menu_clear), say(R.string.more_clear_text), Icons.Rounded.ClearAll, Color(0xFF52525B)) { open("clear") }
+        action(say(R.string.more_status), say(R.string.more_status_text), Icons.Rounded.PhoneIphone, Color(0xFF1D4ED8)) { open("status") }
+        action(say(R.string.more_tools), say(R.string.more_tools_text), Icons.Rounded.Build, Color(0xFF52525B)) { open("tools") }
+        action(say(R.string.menu_health), say(R.string.more_health_text), Icons.Rounded.Favorite, Color(0xFFBE185D)) { open("health") }
+        action(say(R.string.more_background), say(R.string.more_background_text), Icons.Rounded.BatteryFull, Color(0xFF0F766E)) { open("battery") }
+        action(say(R.string.more_pair), say(R.string.more_pair_text), Icons.Rounded.Add, Color(0xFF0A60D0)) { open("pair") }
         if (state is ConnectionState.Connected) {
-            action("Disconnect", "Pause alerts and sync", Icons.Rounded.LinkOff) { open("disconnect") }
+            action(say(R.string.menu_disconnect), say(R.string.more_disconnect_text), Icons.Rounded.LinkOff, Color(0xFFD70015)) { open("disconnect") }
         }
     }
 }
@@ -301,19 +277,19 @@ private fun Pair(model: MainViewModel, withoutApp: () -> Unit, back: () -> Unit)
     val status by model.scanStatus.collectAsStateWithLifecycle()
     LaunchedEffect(state) { if (state is ConnectionState.Connected) back() }
     DisposableEffect(model) { onDispose { model.stopScan() } }
-    Menu("Pair iPhone") {
+    Menu(say(R.string.home_pair)) {
         when (state) {
-            is ConnectionState.Connecting -> item { Note("Connecting…") }
-            is ConnectionState.Bonding -> item { Note("Accept the pairing request on your iPhone.") }
+            is ConnectionState.Connecting -> item { Hint(say(R.string.connecting)) }
+            is ConnectionState.Bonding -> item { Hint(say(R.string.pair_accept_short)) }
             else -> {
-                item { Note("Open Add Watch in WearBridge on your iPhone.") }
-                if (status.isNotBlank()) item { Note(status) }
+                item { Hint(say(R.string.pair_open_add)) }
+                if (status.isNotBlank()) item { Hint(status) }
                 item {
-                    Button(onClick = { if (scanning) model.stopScan() else model.scanAndConnect() }) {
-                        Text(if (scanning) "Stop scanning" else "Start scanning")
+                    WideButton(if (scanning) say(R.string.pair_stop) else say(R.string.pair_start), if (scanning) Ink.Key else Ink.FillBlue) {
+                        if (scanning) model.stopScan() else model.scanAndConnect()
                     }
                 }
-                if (!scanning) item { FilledTonalButton(onClick = withoutApp) { Text("Pair without app") } }
+                if (!scanning) item { WideButton(say(R.string.pair_without_app), run = withoutApp) }
             }
         }
     }

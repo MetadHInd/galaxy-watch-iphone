@@ -34,6 +34,7 @@ struct ToolsView: View {
                 Text("Choose where to go here and start it on the watch.")
             }
 
+            BannerSection(function: .findWatch)
             Section {
                 if tools.ringing || tools.findingWatch {
                     Button("Stop", role: .destructive) { tools.stopRinging() }.id(BridgeDestination.find)
@@ -54,8 +55,9 @@ struct ToolsView: View {
                 Text("Alerts stop after 30 seconds.")
             }
 
+            BannerSection(function: .camera)
             Section {
-                Text(camera.isPreviewOpen ? "Camera open" : camera.isBusy ? "Finishing camera request…" : "Camera closed")
+                Text(camera.isPreviewOpen ? String(localized: "Camera open") : camera.isBusy ? String(localized: "Finishing camera request…") : String(localized: "Camera closed"))
                     .id(BridgeDestination.camera)
                 if camera.isPreviewOpen {
                     Button("Close camera", role: .destructive) { camera.close() }
@@ -72,6 +74,7 @@ struct ToolsView: View {
                 Text("Foreground only. The camera stops when you leave this screen, disconnect, revoke or background the app.")
             }
 
+            BannerSection(function: .contacts)
             Section {
                 Toggle("Share all contacts", isOn: Binding(get: { tools.shareAll }, set: { tools.setShareAll($0) }))
                     .id(BridgeDestination.contacts)
@@ -176,18 +179,18 @@ struct ToolsView: View {
 
     /// Plain reason the camera cannot open yet. Nil when the request can be sent.
     private var cameraBlocker: String? {
-        if tools.trustedPeer == nil { return "Pair and confirm a watch first." }
-        if !tools.grants.camera { return "Turn on Camera capture below." }
-        if !tools.sessionTrusted { return "The watch session is not active. Reconnect the watch." }
-        if camera.isBusy { return "Finishing the previous camera request." }
+        if tools.trustedPeer == nil { return String(localized: "Pair and confirm a watch first.") }
+        if !tools.grants.camera { return String(localized: "Turn on Camera capture below.") }
+        if !tools.sessionTrusted { return String(localized: "The watch session is not active. Reconnect the watch.") }
+        if camera.isBusy { return String(localized: "Finishing the previous camera request.") }
         return nil
     }
 
     /// Plain reason Find watch cannot ring yet. Nil when the request can be sent.
     private var findBlocker: String? {
-        if tools.trustedPeer == nil { return "Pair and confirm a watch first." }
-        if !tools.grants.ring { return "Turn on Find ring below." }
-        if !tools.canFindWatch { return "The watch is not connected or a request is pending." }
+        if tools.trustedPeer == nil { return String(localized: "Pair and confirm a watch first.") }
+        if !tools.grants.ring { return String(localized: "Turn on Find ring below.") }
+        if !tools.canFindWatch { return String(localized: "The watch is not connected or a request is pending.") }
         return nil
     }
 

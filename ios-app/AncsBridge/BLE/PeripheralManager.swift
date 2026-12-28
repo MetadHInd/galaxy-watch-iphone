@@ -636,8 +636,12 @@ extension PeripheralManager: CBPeripheralManagerDelegate {
             switch QuickReplyWrite.decode(requestCount: requests.count, offset: first.offset, value: first.value) {
             case .success(let payload):
                 logger.debug("Quick reply received")
-                handleQuickReply(payload)
-                peripheral.respond(to: first, withResult: .success)
+                // The watch says "ready" only when the user will see it here
+                QuickReplyLauncher.shared.reaches { [weak self] seen in
+                    if !seen { self?.logger.warning("Quick reply refused: notifications are off") }
+                    if seen { self?.handleQuickReply(payload) }
+                    peripheral.respond(to: first, withResult: seen ? .success : .writeNotPermitted)
+                }
             case .failure(let rejection):
                 logger.warning("Quick reply rejected")
                 peripheral.respond(to: first, withResult: Self.attError(for: rejection))

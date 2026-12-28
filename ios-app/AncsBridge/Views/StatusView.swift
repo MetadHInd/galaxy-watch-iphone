@@ -25,13 +25,13 @@ enum BridgeState: String {
     /// The state in plain words, for the top of the home screen.
     var headline: String {
         switch self {
-        case .connected: "Your watch is connected"
-        case .stale: "Your watch went quiet"
-        case .waiting: "Almost there…"
-        case .offline: "Your watch is not connected"
-        case .off: "Bluetooth is off"
-        case .denied: "Bluetooth is not allowed"
-        case .unavailable: "Bluetooth is not ready"
+        case .connected: String(localized: "Your watch is connected")
+        case .stale: String(localized: "Your watch went quiet")
+        case .waiting: String(localized: "Almost there…")
+        case .offline: String(localized: "Your watch is not connected")
+        case .off: String(localized: "Bluetooth is off")
+        case .denied: String(localized: "Bluetooth is not allowed")
+        case .unavailable: String(localized: "Bluetooth is not ready")
         }
     }
 
@@ -39,12 +39,12 @@ enum BridgeState: String {
     var advice: String? {
         switch self {
         case .connected: nil
-        case .stale: "The numbers here may be old. Keep both devices close, or open WearBridge on the watch."
-        case .waiting: "Waiting for the watch to answer. Keep it close."
-        case .offline: "Keep it close. On the watch, open WearBridge and tap Connect."
-        case .off: "Turn on Bluetooth in iPhone Settings."
-        case .denied: "Allow Bluetooth for WearBridge in Settings."
-        case .unavailable: "Wait a moment, or restart the iPhone if this stays."
+        case .stale: String(localized: "The numbers here may be old. Keep both devices close, or open WearBridge on the watch.")
+        case .waiting: String(localized: "Waiting for the watch to answer. Keep it close.")
+        case .offline: String(localized: "Keep it close. On the watch, open WearBridge and tap Connect.")
+        case .off: String(localized: "Turn on Bluetooth in iPhone Settings.")
+        case .denied: String(localized: "Allow Bluetooth for WearBridge in Settings.")
+        case .unavailable: String(localized: "Wait a moment, or restart the iPhone if this stays.")
         }
     }
 
@@ -68,6 +68,8 @@ struct StatusView: View {
     @State private var showAddWatch = false
     @State private var screen: AppScreen?
     @State private var route: RouteRequest?
+    @State private var sky = DaySky(.now)
+    @Environment(\.scenePhase) private var phase
 
     var body: some View {
         NavigationStack {
@@ -76,7 +78,7 @@ struct StatusView: View {
                 TimelineView(.everyMinute) { clock in
                     let state = BridgeState.current(bluetooth: manager.bluetoothState, subscribed: manager.isWatchSubscribed,
                                                     signal: manager.lastBridgeSignal, now: clock.date)
-                    VStack(spacing: 16) {
+                    VStack(spacing: 24) {
                         WatchHeroView(manager: manager, health: manager.healthSyncManager, directory: manager.directory,
                                       tools: manager.tools, state: state, now: clock.date, selected: selected,
                                       pair: {
@@ -89,9 +91,12 @@ struct StatusView: View {
                         WatchAbilitiesCard()
                     }
                     .padding()
+                    // Starts above, under the title bar, and leaves with the scroll
+                    .background(alignment: .top) { SkyWash(sky: sky).frame(height: 860).offset(y: -230) }
                 }
             }
             .background(Color.page)
+            .onChange(of: phase, initial: true) { sky = DaySky(.now) }
             .navigationTitle("WearBridge")
             .toolbar { AppearanceMenu() }
             .navigationDestination(item: $screen) { AppScreenView(screen: $0, manager: manager) }

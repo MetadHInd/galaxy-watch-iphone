@@ -7,6 +7,21 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+		C0DE11110000000000000050 /* Localizable.xcstrings in Resources */ = {isa = PBXBuildFile; fileRef = C0DE22220000000000000050 /* Localizable.xcstrings */; };
+		C0DE11110000000000000051 /* InfoPlist.xcstrings in Resources */ = {isa = PBXBuildFile; fileRef = C0DE22220000000000000051 /* InfoPlist.xcstrings */; };
+		C0DE11110000000000000052 /* Localizable.xcstrings in Resources */ = {isa = PBXBuildFile; fileRef = C0DE22220000000000000050 /* Localizable.xcstrings */; };
+		C0DE11110000000000000041 /* WatchChargedAlertTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = C0DE22220000000000000041 /* WatchChargedAlertTests.swift */; };
+		C0DE11110000000000000040 /* WatchChargedAlertPolicy.swift in Sources */ = {isa = PBXBuildFile; fileRef = C0DE22220000000000000040 /* WatchChargedAlertPolicy.swift */; };
+		C0DE11110000000000000031 /* DaySteps.swift in Sources */ = {isa = PBXBuildFile; fileRef = C0DE22220000000000000031 /* DaySteps.swift */; };
+		C0DE11110000000000000030 /* WeatherCards.swift in Sources */ = {isa = PBXBuildFile; fileRef = C0DE22220000000000000030 /* WeatherCards.swift */; };
+		C0DE11110000000000000029 /* WatchPressure.swift in Sources */ = {isa = PBXBuildFile; fileRef = C0DE22220000000000000029 /* WatchPressure.swift */; };
+		C0DE11110000000000000071 /* VoiceInbox.swift in Sources */ = {isa = PBXBuildFile; fileRef = C0DE22220000000000000071 /* VoiceInbox.swift */; };
+		C0DE11110000000000000072 /* VoiceOutbox.swift in Sources */ = {isa = PBXBuildFile; fileRef = C0DE22220000000000000072 /* VoiceOutbox.swift */; };
+		C0DE11110000000000000073 /* WatchShare.swift in Sources */ = {isa = PBXBuildFile; fileRef = C0DE22220000000000000073 /* WatchShare.swift */; };
+		C0DE11110000000000000074 /* WatchShareBanner.swift in Sources */ = {isa = PBXBuildFile; fileRef = C0DE22220000000000000074 /* WatchShareBanner.swift */; };
+		C0DE11110000000000000075 /* VoiceTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = C0DE22220000000000000075 /* VoiceTests.swift */; };
+		C0DE11110000000000000070 /* PhoneHeadphones.swift in Sources */ = {isa = PBXBuildFile; fileRef = C0DE22220000000000000070 /* PhoneHeadphones.swift */; };
+		C0DE11110000000000000028 /* WeatherDetails.swift in Sources */ = {isa = PBXBuildFile; fileRef = C0DE22220000000000000028 /* WeatherDetails.swift */; };
 		D9AB11110000000000000005 /* RouteTrace.swift in Sources */ = {isa = PBXBuildFile; fileRef = D9AB22220000000000000005 /* RouteTrace.swift */; };
 		D9AB11110000000000000006 /* WorkoutRouteReader.swift in Sources */ = {isa = PBXBuildFile; fileRef = D9AB22220000000000000006 /* WorkoutRouteReader.swift */; };
 		D9AB11110000000000000007 /* WorkoutRouteView.swift in Sources */ = {isa = PBXBuildFile; fileRef = D9AB22220000000000000007 /* WorkoutRouteView.swift */; };
@@ -48,6 +63,7 @@
 		246322911A02C982C0331924 /* StatusView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 076673E488AFB468ED2E2EF9 /* StatusView.swift */; };
 		C0DE11110000000000000010 /* WatchModelView.swift in Sources */ = {isa = PBXBuildFile; fileRef = C0DE22220000000000000010 /* WatchModelView.swift */; };
 		C0DE11110000000000000011 /* WatchHeroView.swift in Sources */ = {isa = PBXBuildFile; fileRef = C0DE22220000000000000011 /* WatchHeroView.swift */; };
+		C0DE11110000000000000060 /* Paint.swift in Sources */ = {isa = PBXBuildFile; fileRef = C0DE22220000000000000060 /* Paint.swift */; };
 		C0DE11110000000000000008 /* HomeCards.swift in Sources */ = {isa = PBXBuildFile; fileRef = C0DE22220000000000000008 /* HomeCards.swift */; };
 		C0DE11110000000000000022 /* HealthCards.swift in Sources */ = {isa = PBXBuildFile; fileRef = C0DE22220000000000000022 /* HealthCards.swift */; };
 		C0DE11110000000000000018 /* Theme.swift in Sources */ = {isa = PBXBuildFile; fileRef = C0DE22220000000000000018 /* Theme.swift */; };
@@ -113,6 +129,20 @@
 /* End PBXCopyFilesBuildPhase section */
 
 /* Begin PBXFileReference section */
+		C0DE22220000000000000050 /* Localizable.xcstrings */ = {isa = PBXFileReference; lastKnownFileType = text.json.xcstrings; path = Localizable.xcstrings; sourceTree = "<group>"; };
+		C0DE22220000000000000051 /* InfoPlist.xcstrings */ = {isa = PBXFileReference; lastKnownFileType = text.json.xcstrings; path = InfoPlist.xcstrings; sourceTree = "<group>"; };
+		C0DE22220000000000000041 /* WatchChargedAlertTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WatchChargedAlertTests.swift; sourceTree = "<group>"; };
+		C0DE22220000000000000040 /* WatchChargedAlertPolicy.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WatchChargedAlertPolicy.swift; sourceTree = "<group>"; };
+		C0DE22220000000000000031 /* DaySteps.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DaySteps.swift; sourceTree = "<group>"; };
+		C0DE22220000000000000030 /* WeatherCards.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WeatherCards.swift; sourceTree = "<group>"; };
+		C0DE22220000000000000029 /* WatchPressure.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WatchPressure.swift; sourceTree = "<group>"; };
+		C0DE22220000000000000071 /* VoiceInbox.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VoiceInbox.swift; sourceTree = "<group>"; };
+		C0DE22220000000000000072 /* VoiceOutbox.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VoiceOutbox.swift; sourceTree = "<group>"; };
+		C0DE22220000000000000073 /* WatchShare.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WatchShare.swift; sourceTree = "<group>"; };
+		C0DE22220000000000000074 /* WatchShareBanner.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WatchShareBanner.swift; sourceTree = "<group>"; };
+		C0DE22220000000000000075 /* VoiceTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VoiceTests.swift; sourceTree = "<group>"; };
+		C0DE22220000000000000070 /* PhoneHeadphones.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PhoneHeadphones.swift; sourceTree = "<group>"; };
+		C0DE22220000000000000028 /* WeatherDetails.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WeatherDetails.swift; sourceTree = "<group>"; };
 		D9AB22220000000000000005 /* RouteTrace.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RouteTrace.swift; sourceTree = "<group>"; };
 		D9AB22220000000000000006 /* WorkoutRouteReader.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WorkoutRouteReader.swift; sourceTree = "<group>"; };
 		D9AB22220000000000000007 /* WorkoutRouteView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WorkoutRouteView.swift; sourceTree = "<group>"; };
@@ -152,6 +182,7 @@
 		076673E488AFB468ED2E2EF9 /* StatusView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StatusView.swift; sourceTree = "<group>"; };
 		C0DE22220000000000000010 /* WatchModelView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WatchModelView.swift; sourceTree = "<group>"; };
 		C0DE22220000000000000011 /* WatchHeroView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WatchHeroView.swift; sourceTree = "<group>"; };
+		C0DE22220000000000000060 /* Paint.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Paint.swift; sourceTree = "<group>"; };
 		C0DE22220000000000000008 /* HomeCards.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HomeCards.swift; sourceTree = "<group>"; };
 		C0DE22220000000000000022 /* HealthCards.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HealthCards.swift; sourceTree = "<group>"; };
 		C0DE22220000000000000018 /* Theme.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Theme.swift; sourceTree = "<group>"; };
@@ -209,6 +240,17 @@
 /* End PBXFrameworksBuildPhase section */
 
 /* Begin PBXGroup section */
+		C0DE44440000000000000070 /* Voice */ = {
+			isa = PBXGroup;
+			children = (
+				C0DE22220000000000000071 /* VoiceInbox.swift */,
+				C0DE22220000000000000072 /* VoiceOutbox.swift */,
+				C0DE22220000000000000073 /* WatchShare.swift */,
+				C0DE22220000000000000074 /* WatchShareBanner.swift */,
+			);
+			path = Voice;
+			sourceTree = "<group>";
+		};
 		F11760000000000000000000 /* Tools */ = {
 			isa = PBXGroup;
 			children = (
@@ -225,6 +267,10 @@
 				C0DE22220000000000000015 /* Agenda.swift */,
 				C0DE22220000000000000014 /* WeatherCenter.swift */,
 				C0DE22220000000000000013 /* Weather.swift */,
+				C0DE22220000000000000030 /* WeatherCards.swift */,
+				C0DE22220000000000000029 /* WatchPressure.swift */,
+				C0DE22220000000000000070 /* PhoneHeadphones.swift */,
+				C0DE22220000000000000028 /* WeatherDetails.swift */,
 				C0DE22220000000000000005 /* RouteLink.swift */,
 				C0DE22220000000000000002 /* PhoneContacts.swift */,
 				C0DE22220000000000000001 /* ContactBook.swift */,
@@ -242,6 +288,8 @@
 				DE9E7EB20D69D96663FD95A3 /* AncsBridge.entitlements */,
 				FC04AAF2152DC8E522F12619 /* AncsBridgeApp.swift */,
 				77C36C2AFA8EA8C56AF8471D /* Assets.xcassets */,
+				C0DE22220000000000000050 /* Localizable.xcstrings */,
+				C0DE22220000000000000051 /* InfoPlist.xcstrings */,
 				523A43621478CD12C73CC964 /* Info-Generated.plist */,
 				E33384D451D23D1FDBB2AC6A /* BLE */,
 				F4A377C1DA9F7361988C91CD /* Health */,
@@ -250,6 +298,7 @@
 				E49B8E71FFD2920FFE74832C /* ViewModels */,
 				26F4A9B8924E6CCB18948B2A /* Views */,
 				F11760000000000000000000 /* Tools */,
+				C0DE44440000000000000070 /* Voice */,
 			);
 			path = AncsBridge;
 			sourceTree = "<group>";
@@ -278,6 +327,7 @@
 				076673E488AFB468ED2E2EF9 /* StatusView.swift */,
 				C0DE22220000000000000010 /* WatchModelView.swift */,
 				C0DE22220000000000000011 /* WatchHeroView.swift */,
+				C0DE22220000000000000060 /* Paint.swift */,
 				C0DE22220000000000000008 /* HomeCards.swift */,
 				C0DE22220000000000000022 /* HealthCards.swift */,
 				C0DE22220000000000000018 /* Theme.swift */,
@@ -304,6 +354,7 @@
 				F11710000000000000000003 /* WatchStatusAttributes.swift */,
 				E6C58B6974D26A3FA57422FB /* BridgeIntents.swift */,
 				72C8FAE0AB0196096C3D7552 /* QuickReplyStore.swift */,
+				C0DE22220000000000000040 /* WatchChargedAlertPolicy.swift */,
 			);
 			path = Model;
 			sourceTree = "<group>";
@@ -323,10 +374,12 @@
 				5DAFE504FCCF42292D6F4FE8 /* AncsBridgeTests.swift */,
 				E5C424526FD5854D77A9A6FD /* HealthTLVTests.swift */,
 				E5AB22220000000000000501 /* CompanionServiceTests.swift */,
+				C0DE22220000000000000075 /* VoiceTests.swift */,
 				C0DE22220000000000000012 /* WatchHeroTests.swift */,
 				C0DE22220000000000000023 /* HealthDayTests.swift */,
 				C0DE22220000000000000019 /* ThemeTests.swift */,
 				C0DE22220000000000000017 /* WeatherTests.swift */,
+				C0DE22220000000000000041 /* WatchChargedAlertTests.swift */,
 				C0DE22220000000000000009 /* SetupStepTests.swift */,
 				C0DE22220000000000000007 /* RouteLinkTests.swift */,
 				C0DE22220000000000000004 /* WatchReplyAndContactsTests.swift */,
@@ -369,6 +422,7 @@
 				D9AB22220000000000000001 /* HealthHistory.swift */,
 				D9AB22220000000000000002 /* HealthHistoryReader.swift */,
 				C0DE22220000000000000024 /* HealthDay.swift */,
+				C0DE22220000000000000031 /* DaySteps.swift */,
 				D9AB22220000000000000005 /* RouteTrace.swift */,
 				D9AB22220000000000000006 /* WorkoutRouteReader.swift */,
 				3CDE9D700281B6E0D5267605 /* HealthSyncManager.swift */,
@@ -383,7 +437,7 @@
 		F11730000000000000000001 /* WatchStatus */ = {
 			isa = PBXNativeTarget;
 			buildConfigurationList = F11740000000000000000001;
-			buildPhases = (F11720000000000000000003, );
+			buildPhases = (F11720000000000000000003, C0DE33330000000000000050, );
 			buildRules = ();
 			dependencies = ();
 			name = WatchStatus;
@@ -452,6 +506,7 @@
 			knownRegions = (
 				Base,
 				en,
+				es,
 			);
 			mainGroup = 75797B85B8E553F548549EFA;
 			minimizedProjectReferenceProxies = 1;
@@ -476,6 +531,16 @@
 			buildActionMask = 2147483647;
 			files = (
 				3DA84E7D7CE3E1D3A54D315E /* Assets.xcassets in Resources */,
+				C0DE11110000000000000050 /* Localizable.xcstrings in Resources */,
+				C0DE11110000000000000051 /* InfoPlist.xcstrings in Resources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		C0DE33330000000000000050 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				C0DE11110000000000000052 /* Localizable.xcstrings in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -526,6 +591,15 @@
 				C0DE11110000000000000015 /* Agenda.swift in Sources */,
 				C0DE11110000000000000014 /* WeatherCenter.swift in Sources */,
 				C0DE11110000000000000013 /* Weather.swift in Sources */,
+				C0DE11110000000000000040 /* WatchChargedAlertPolicy.swift in Sources */,
+				C0DE11110000000000000030 /* WeatherCards.swift in Sources */,
+				C0DE11110000000000000029 /* WatchPressure.swift in Sources */,
+				C0DE11110000000000000070 /* PhoneHeadphones.swift in Sources */,
+				C0DE11110000000000000071 /* VoiceInbox.swift in Sources */,
+				C0DE11110000000000000072 /* VoiceOutbox.swift in Sources */,
+				C0DE11110000000000000073 /* WatchShare.swift in Sources */,
+				C0DE11110000000000000074 /* WatchShareBanner.swift in Sources */,
+				C0DE11110000000000000028 /* WeatherDetails.swift in Sources */,
 				C0DE11110000000000000005 /* RouteLink.swift in Sources */,
 				C0DE11110000000000000002 /* PhoneContacts.swift in Sources */,
 				C0DE11110000000000000001 /* ContactBook.swift in Sources */,
@@ -545,6 +619,7 @@
 				D9AB11110000000000000001 /* HealthHistory.swift in Sources */,
 				D9AB11110000000000000002 /* HealthHistoryReader.swift in Sources */,
 				C0DE11110000000000000024 /* HealthDay.swift in Sources */,
+				C0DE11110000000000000031 /* DaySteps.swift in Sources */,
 				D9AB11110000000000000003 /* HealthDashboard.swift in Sources */,
 				D9AB11110000000000000005 /* RouteTrace.swift in Sources */,
 				D9AB11110000000000000006 /* WorkoutRouteReader.swift in Sources */,
@@ -566,6 +641,7 @@
 				246322911A02C982C0331924 /* StatusView.swift in Sources */,
 				C0DE11110000000000000010 /* WatchModelView.swift in Sources */,
 				C0DE11110000000000000011 /* WatchHeroView.swift in Sources */,
+				C0DE11110000000000000060 /* Paint.swift in Sources */,
 				C0DE11110000000000000008 /* HomeCards.swift in Sources */,
 				C0DE11110000000000000022 /* HealthCards.swift in Sources */,
 				C0DE11110000000000000018 /* Theme.swift in Sources */,
@@ -581,10 +657,12 @@
 				F11700000000000000000002 /* ToolFrameTests.swift in Sources */,
 				A4E80E43CAB2EB1050FAE2EC /* HealthTLVTests.swift in Sources */,
 				E5AB11110000000000000501 /* CompanionServiceTests.swift in Sources */,
+				C0DE11110000000000000075 /* VoiceTests.swift in Sources */,
 				C0DE11110000000000000012 /* WatchHeroTests.swift in Sources */,
 				C0DE11110000000000000023 /* HealthDayTests.swift in Sources */,
 				C0DE11110000000000000019 /* ThemeTests.swift in Sources */,
 				C0DE11110000000000000017 /* WeatherTests.swift in Sources */,
+				C0DE11110000000000000041 /* WatchChargedAlertTests.swift in Sources */,
 				C0DE11110000000000000009 /* SetupStepTests.swift in Sources */,
 				C0DE11110000000000000007 /* RouteLinkTests.swift in Sources */,
 				C0DE11110000000000000004 /* WatchReplyAndContactsTests.swift in Sources */,

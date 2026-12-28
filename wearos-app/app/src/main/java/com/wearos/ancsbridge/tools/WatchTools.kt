@@ -1,5 +1,8 @@
 package com.wearos.ancsbridge.tools
 
+import com.wearos.ancsbridge.R
+import com.wearos.ancsbridge.Say
+import com.wearos.ancsbridge.say
 import android.content.Context
 import android.os.BatteryManager
 import android.content.IntentFilter
@@ -10,6 +13,7 @@ import android.os.VibrationEffect
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import android.os.Vibrator
 import android.os.VibratorManager
 import androidx.compose.runtime.getValue
@@ -24,6 +28,8 @@ import androidx.compose.ui.graphics.asImageBitmap
 import java.nio.ByteBuffer
 import java.nio.charset.CharacterCodingException
 import java.nio.charset.CodingErrorAction
+import com.wearos.ancsbridge.voice.ShareInbox
+import com.wearos.ancsbridge.voice.Shared
 import java.nio.charset.StandardCharsets
 import java.security.SecureRandom
 
@@ -50,7 +56,17 @@ object WatchTools {
     const val OP_INFO_ASK = 27
     const val OP_WEATHER = 28
     const val OP_AGENDA = 29
-    const val OP_ALTITUDE = 30
+    const val OP_PRESSURE = 39
+    const val OP_WEATHER_MORE = 40
+    const val OP_HEADPHONES = 41
+    /** A reply recorded here, for the iPhone to share: what comes, its pieces, and the answer. */
+    const val OP_VOICE_START = 42
+    const val OP_VOICE_DATA = 43
+    const val OP_VOICE_RESULT = 44
+    /** An audio or a picture from the iPhone: what comes, its pieces, and from where the watch wants more. */
+    const val OP_SHARE_START = 45
+    const val OP_SHARE_DATA = 46
+    const val OP_SHARE_NEXT = 47
     const val OP_PHOTO_ASK = 31
     const val OP_PHOTO = 32
     const val OP_GUIDE = 33
@@ -87,6 +103,8 @@ object WatchTools {
     const val RESULT_CANCELLED = 4
 
     const val RING_LIMIT_MS = 30_000L
+    /** Long enough to follow the sound around a house. The iPhone has the same limit. */
+    const val REMOTE_RING_MS = 180_000L
     const val COMMAND_TIMEOUT_MS = 20_000L
     /** Video START RESULT follows the Photos save: 60 s maximum plus save margin. */
     const val VIDEO_START_TIMEOUT_MS = 90_000L
@@ -117,7 +135,7 @@ object WatchTools {
         private set
     var mask by mutableStateOf(0)
         private set
-    var statusText by mutableStateOf("Not connected")
+    var statusText by mutableStateOf(say(R.string.tools_not_connected))
         private set
     var lastResult by mutableStateOf<String?>(null)
         private set
@@ -200,16 +218,28 @@ object WatchTools {
         sentCharge = null
         nextId = helloId
         awaitingState = true
-        statusText = "Waiting for iPhone"
+        statusText = say(R.string.tools_waiting)
         send(ToolFrame(OP_HELLO, helloId).encode())
     }
+
+    /** The iPhone has not answered the HELLO: it may have missed it, or its answer got lost. Until then routes and weather are dead. */
+    val isWaitingForPhone: Boolean get() = sender != null && awaitingState
+
+    /** The same HELLO again, never a new ID: the first answer may still be on its way. */
+    fun helloAgain() {
+        if (isWaitingForPhone) sender?.invoke(ToolFrame(OP_HELLO, helloId).encode())
+    }
+
+    /** Milliseconds to wait for an answer before the HELLO number [tries] + 2. */
+    internal fun helloWait(tries: Int): Long = HELLO_WAITS_MS[tries.coerceAtMost(HELLO_WAITS_MS.lastIndex)]
+    private val HELLO_WAITS_MS = longArrayOf(4_000, 8_000, 30_000, 60_000, 5 * 60_000)
 
     /** Clears transfers, contacts, pending commands, alerts and the HELLO ID. */
     fun disconnected() {
         resetSession()
         sender = null
         helloId = 0L
-        statusText = "Disconnected"
+        statusText = say(R.string.disconnected)
     }
 
     fun receive(frame: ToolFrame) {
@@ -229,6 +259,12 @@ object WatchTools {
             OP_BOOK_START, OP_BOOK_DATA -> onBook(frame)
             OP_ROUTE -> onRoute(frame)
             OP_WEATHER -> onWeather(frame)
+            OP_WEATHER_MORE -> if (frame.id == helloId) weatherMore = WeatherDetails.parse(frame.payload) ?: weatherMore
+            OP_PRESSURE -> if (frame.id == helloId && frame.payload.isEmpty()) measurePressure()
+            OP_HEADPHONES -> if (frame.id == helloId && frame.payload.size == 1) onHeadphones?.invoke(frame.payload[0].toInt() == 1)
+            OP_VOICE_RESULT -> if (frame.id == helloId) onVoiceResult?.invoke(frame.payload[0].toInt() and 0xff, frame.payload[1].toInt() and 0xff)
+            OP_SHARE_START -> if (frame.id == helloId) { shareRetries = 0; onShare(shareInbox.start(frame.payload)) }
+            OP_SHARE_DATA -> if (frame.id == helloId) onShare(shareInbox.add(frame.payload))
             OP_AGENDA -> onAgenda(frame)
             OP_PHOTO -> onPhoto(frame)
             OP_GUIDE -> onGuide(frame)
@@ -287,13 +323,13 @@ object WatchTools {
         return issue(LABEL_VIDEO_STOP, OP_VIDEO_STOP, timeoutMs = VIDEO_STOP_TIMEOUT_MS) != null
     }
 
-    /** Rings the phone; result tracked. Auto-stops and notifies phone after 30 seconds. */
+    /** Rings the phone; result tracked. Auto-stops and notifies phone after [REMOTE_RING_MS]. */
     fun startRemoteRing(): Boolean {
         if (!canRing()) return false
         if (issue(LABEL_RING, OP_RING) == null) return false
         ringRemote = true
         handler.removeCallbacks(stopRemoteRunnable)
-        handler.postDelayed(stopRemoteRunnable, RING_LIMIT_MS)
+        handler.postDelayed(stopRemoteRunnable, REMOTE_RING_MS)
         return true
     }
 
@@ -314,7 +350,7 @@ object WatchTools {
         if (frame.id != helloId || frame.payload.isEmpty()) return
         awaitingState = false
         mask = frame.payload[0].toInt() and 0xFF
-        statusText = if (allows(MASK_TRUSTED)) "Connected" else "Not trusted"
+        statusText = if (allows(MASK_TRUSTED)) say(R.string.connected) else say(R.string.tools_not_trusted)
         if (!allows(MASK_TRUSTED) || !allows(MASK_CONTACTS_ALLOWED)) {
             contacts.clear()
             clearBook()
@@ -339,6 +375,9 @@ object WatchTools {
         private set
     var weatherStatus by mutableStateOf<InfoStatus?>(null)
         private set
+    /** They arrive right after their forecast. */
+    var weatherMore by mutableStateOf<WeatherDetails?>(null)
+        private set
     /** Null until the iPhone answers. In memory only and gone with the connection. */
     var agenda by mutableStateOf<List<AgendaItem>?>(null)
         private set
@@ -349,6 +388,58 @@ object WatchTools {
 
     fun askWeather() = askInfo(1)
     fun askAgenda() = askInfo(2)
+
+    /** Which recorded reply, and how it went. */
+    var onVoiceResult: ((Int, Int) -> Unit)? = null
+    /** An audio or a picture that arrived whole. */
+    internal var onShared: ((Shared) -> Unit)? = null
+    private val shareInbox = ShareInbox()
+    private var shareRetries = 0
+    private val shareLate = Runnable {
+        if (++shareRetries > SHARE_RETRIES) shareInbox.clear() else onShare(shareInbox.again())
+    }
+
+    private fun onShare(step: ShareInbox.Step) {
+        val number = shareInbox.current
+        when (step) {
+            ShareInbox.Step.Wait -> {}
+            is ShareInbox.Step.Ask -> askShare(number, step.offset)
+            ShareInbox.Step.Refuse -> askShare(number.coerceAtLeast(0), ShareInbox.REFUSED)
+            is ShareInbox.Step.Done -> {
+                shareRetries = 0
+                askShare(number, step.shared.data.size)
+                onShared?.invoke(step.shared)
+            }
+        }
+        handler.removeCallbacks(shareLate)
+        // Only while something is on its way
+        if (shareInbox.busy) handler.postDelayed(shareLate, SHARE_LATE_MS)
+    }
+
+    private fun askShare(number: Int, offset: Int) {
+        sender?.invoke(ToolFrame(OP_SHARE_NEXT, helloId, ShareInbox.request(number, offset)).encode())
+    }
+
+    private const val SHARE_LATE_MS = 3_000L
+    private const val SHARE_RETRIES = 5
+
+    /** Writes one frame and waits until the iPhone has it. Set by the link while the tools are up. */
+    var bulk: (suspend (ByteArray) -> Boolean)? = null
+    /** The largest frame that goes in a single write. */
+    var bulkLimit: () -> Int = { 20 }
+
+    suspend fun sendBulk(frame: ByteArray): Boolean = bulk?.invoke(frame) == true
+
+    /** Told whether the iPhone has headphones on, only after [askHeadphones]. */
+    var onHeadphones: ((Boolean) -> Unit)? = null
+
+    /** Asks if a call's sound belongs to headphones on the iPhone. False when nobody could answer. */
+    fun askHeadphones(): Boolean {
+        val send = sender ?: return false
+        if (awaitingState || !allows(MASK_TRUSTED)) return false
+        send(ToolFrame(OP_HEADPHONES, helloId).encode())
+        return true
+    }
 
     private fun askInfo(kind: Int) {
         if (awaitingState || helloId == 0L) return
@@ -389,9 +480,27 @@ object WatchTools {
         val before = guide
         guide = next
         android.util.Log.d("WatchTools", "Guide moment, streets ${if (next.tile == null) "no" else if (next.tile.key in tiles) "shown" else "named"}")
+        if (!next.arrived) fillMap()
         val context = appContext ?: return
+        if (next.arrived) putWristBack(context) else restWrist(context)
         if (before == null) RouteAlert.showGuide(context, next)
         buzzer.next(next)?.let { RouteAlert.announce(context, next, it) }
+    }
+
+    private const val WRIST_MS = 3 * 60_000L
+    private val wristTimeout = Runnable { appContext?.let(::putWristBack) }
+
+    /** Each moment renews it: a trip that goes silent does not keep the wrist off. */
+    private fun restWrist(context: Context) {
+        handler.removeCallbacks(wristTimeout)
+        handler.postDelayed(wristTimeout, WRIST_MS)
+        WristWake(WristSetting(context)).rest()
+    }
+
+    /** At the end of a trip, and when the app starts, as it may have died during one. */
+    fun putWristBack(context: Context) {
+        handler.removeCallbacks(wristTimeout)
+        WristWake(WristSetting(context)).putBack()
     }
 
     private fun dropGuide() {
@@ -400,6 +509,7 @@ object WatchTools {
         buzzer = TurnBuzz()
         clearTiles()
         appContext?.let(RouteAlert::hide)
+        appContext?.let(::putWristBack)
     }
 
     /** From the watch: the iPhone stops too and answers with its own end. */
@@ -408,14 +518,19 @@ object WatchTools {
         guideEnded = true
         clearTiles()
         appContext?.let(RouteAlert::hide)
+        appContext?.let(::putWristBack)
         if (helloId != 0L) sender?.invoke(ToolFrame(OP_GUIDE_END, helloId).encode())
     }
 
-    private const val MAX_TILES = 8
+    /** Ready to be drawn. The rest of the route waits in [routeMap] as it came. */
+    private const val MAX_TILES = 4
+    private const val FILL_PAUSE_MS = 150L
     private const val MAX_TILE_SIDE = 480
     private const val MAX_TILE_PIECES = 48
     private val tiles = mutableStateMapOf<Long, ImageBitmap>()
     private val tileOrder = ArrayDeque<Long>()
+    private val routeMap = RouteMap()
+    private val fill = Runnable { fillMap() }
     private val tileTimeout: Runnable = Runnable { tileLoader.skip() }
     private val tileLoader: ContactPhotos = ContactPhotos(MAX_TILE_PIECES) { key ->
         handler.removeCallbacks(tileTimeout)
@@ -427,8 +542,31 @@ object WatchTools {
     fun tile(tile: WatchGuide.Tile): ImageBitmap? = tiles[tile.key]
 
     fun wantTile(tile: WatchGuide.Tile) {
-        // The squares of a route are numbered: with the next one here, the map never goes blank
-        if (tile.key in tiles) { if (tile.key + 1 !in tiles && tile.key and 0x3FF < 1_000) tileLoader.want(tile.key + 1) } else tileLoader.want(tile.key)
+        // With the next one ready too, the map never goes blank
+        show(tile.key + 1)
+        show(tile.key)
+        if (routeMap[tile.key] == null) tileLoader.want(tile.key) else fillMap()
+    }
+
+    private fun show(key: Long) {
+        if (key in tiles) return
+        val bytes = routeMap[key] ?: return
+        val image = decode(bytes, MAX_TILE_SIDE)
+        if (image == null) {
+            routeMap.remove(key)
+            tileLoader.forget(key)
+            return
+        }
+        tiles[key] = image
+        tileOrder.addLast(key)
+        if (tileOrder.size > MAX_TILES) tiles.remove(tileOrder.removeFirst())
+    }
+
+    /** The whole route, one square at a time: afterwards the map needs no radio. */
+    private fun fillMap() {
+        val here = guide?.takeIf { !it.arrived }?.tile ?: return
+        if (helloId == 0L || tileLoader.current != null) return
+        routeMap.missing(here.key, SystemClock.elapsedRealtime())?.let(tileLoader::want)
     }
 
     private fun onTile(frame: ToolFrame) {
@@ -436,18 +574,26 @@ object WatchTools {
         val got = tileLoader.piece(frame.payload)
         android.util.Log.d("WatchTools", if (got == null) "Streets piece" else "Streets complete, empty=${got.image == null}")
         if (tileLoader.current == null) handler.removeCallbacks(tileTimeout)
-        val image = got?.image?.let { decode(it, MAX_TILE_SIDE) }
-        // Not drawn yet: it can be asked again
-        if (got != null && image == null) tileLoader.forget(got.key)
-        if (got == null || image == null) return
-        tiles[got.key] = image
-        tileOrder.addLast(got.key)
-        if (tileOrder.size > MAX_TILES) tileOrder.removeFirst().let { tiles.remove(it); tileLoader.forget(it) }
+        if (got == null) return
+        val image = got.image
+        if (image == null) {
+            // Not drawn yet: it can be asked again
+            tileLoader.forget(got.key)
+            routeMap.absent(got.key, SystemClock.elapsedRealtime())
+            return
+        }
+        routeMap.keep(got.key, image).forEach(tileLoader::forget)
+        guide?.tile?.key?.let { if (got.key == it || got.key == it + 1) show(got.key) }
+        // A breath between two, for the other messages of the link
+        handler.removeCallbacks(fill)
+        handler.postDelayed(fill, FILL_PAUSE_MS)
     }
 
     private fun clearTiles() {
         handler.removeCallbacks(tileTimeout)
+        handler.removeCallbacks(fill)
         tileLoader.clear()
+        routeMap.clear()
         tiles.clear()
         tileOrder.clear()
     }
@@ -501,11 +647,37 @@ object WatchTools {
         if (imageOrder.size > MAX_PHOTOS) imageOrder.removeFirst().let { images.remove(it); photos.forget(it) }
     }
 
-    /** What the barometer gives, for the iPhone's screen. */
-    fun sendAltitude(metres: Int) {
-        if (awaitingState || helloId == 0L || metres !in -500..9000) return
-        sender?.invoke(ToolFrame(OP_ALTITUDE, helloId, byteArrayOf(metres.toByte(), (metres shr 8).toByte())).encode())
+    private val pressures = PressureLog()
+    private var measuring = false
+    private var triedPressure: Long? = null
+    /** hPa in three hours, once there are enough readings. */
+    var pressureChange by mutableStateOf<Double?>(null)
+        private set
+
+    /** One short reading, for the trend and for the iPhone's forecast. */
+    private fun measurePressure() {
+        val context = appContext ?: return
+        if (measuring) return
+        measuring = true
+        lastSent = null
+        handler.postDelayed({ measuring = false }, 5_000)
+        Barometer(context).once(context, ::onPressure)
     }
+
+    fun onPressure(hectopascals: Double) {
+        pressures.add(SystemClock.elapsedRealtime(), hectopascals)
+        pressureChange = pressures.change()
+        if (awaitingState || helloId == 0L) return
+        // Each look at the home screen measures: the radio is only for what moved, about two metres
+        val now = SystemClock.elapsedRealtime()
+        if (lastSent?.let { it.session == helloId && now - it.at < PressureLog.EVERY_MS && kotlin.math.abs(it.pressure - hectopascals) < 0.2 } == true) return
+        lastSent = SentPressure(helloId, now, hectopascals)
+        pressures.payload()?.let { sender?.invoke(ToolFrame(OP_PRESSURE, helloId, it).encode()) }
+    }
+
+    private data class SentPressure(val session: Long, val at: Long, val pressure: Double)
+    /** Forgotten when the iPhone asks for a reading. */
+    private var lastSent: SentPressure? = null
 
     private var sentTemperature: Int? = null
 
@@ -525,6 +697,13 @@ object WatchTools {
     /** The battery's own sensor, in tenths of a degree. Sent when it moves one degree. */
     fun onBattery(intent: Intent) {
         sendCharge(intent)
+        // The watch is awake already: a reading each half hour wakes nothing up
+        val now = SystemClock.elapsedRealtime()
+        // Counted from the try: a sensor that does not answer is not asked again and again
+        if (pressures.isDue(now) && (triedPressure?.let { now - it >= PressureLog.EVERY_MS } ?: true)) {
+            triedPressure = now
+            measurePressure()
+        }
         val tenths = intent.getIntExtra(BatteryManager.EXTRA_TEMPERATURE, Int.MIN_VALUE)
         if (tenths !in -400..1000 || awaitingState || helloId == 0L) return
         if (sentTemperature?.let { kotlin.math.abs(it - tenths) < 10 } == true) return
@@ -593,8 +772,8 @@ object WatchTools {
         }
         if (label == LABEL_CAPTURE && code == RESULT_COMPLETED) vibrateSuccess()
         lastResult = if (code == RESULT_COMPLETED && (label == LABEL_VIDEO || label == LABEL_VIDEO_STOP)) {
-            "Video saved to Photos"
-        } else "$label: ${resultText(code)}"
+            say(R.string.tools_video_saved)
+        } else "${Say.shown(label)}: ${resultText(code)}"
     }
 
     private fun onPhoneRing(id: Long) {
@@ -744,7 +923,7 @@ object WatchTools {
             val timeout = Runnable {
                 timeouts.remove(id)
                 if (label == LABEL_CAPTURE) countdownSeconds = 0
-                if (outstanding.remove(id) != null) lastResult = "$label: no confirmation; check iPhone"
+                if (outstanding.remove(id) != null) lastResult = say(R.string.tools_no_confirmation, Say.shown(label))
             }
             timeouts[id] = timeout
             handler.postDelayed(timeout, timeoutMs)
@@ -815,6 +994,8 @@ object WatchTools {
     }
 
     private fun resetSession() {
+        shareInbox.clear()
+        handler.removeCallbacks(shareLate)
         cancelAllTimeouts()
         outstanding.clear()
         seenPhoneIds.clear()

@@ -69,6 +69,30 @@ final class HealthDayTests: XCTestCase {
         XCTAssertNil(sleep([span(1, .core, -30, -20)]))
     }
 
+    func testWakesAreCountedOnceEach() throws {
+        XCTAssertEqual(try XCTUnwrap(sleep([span(1, .asleep, 0, 6)])).wakes, 0)
+        XCTAssertEqual(try XCTUnwrap(sleep([span(1, .core, 0, 2), span(2, .awake, 2, 2.2), span(3, .deep, 2.2, 6)])).wakes, 1)
+        XCTAssertEqual(try XCTUnwrap(sleep([span(1, .asleep, 0, 2), span(2, .asleep, 2.5, 4), span(3, .asleep, 4.5, 6)])).wakes, 2, "a pause between two sleeps")
+        XCTAssertEqual(try XCTUnwrap(sleep([span(1, .core, 0, 2), span(2, .awake, 2.1, 2.3), span(3, .core, 2.5, 6)])).wakes, 1, "a pause next to it is the same one")
+        XCTAssertEqual(try XCTUnwrap(sleep([span(1, .core, 0, 2), span(2, .core, 2.005, 6)])).wakes, 0, "eighteen seconds")
+    }
+
+    func testThePulseOfTheNightIsOnlyWhileAsleep() throws {
+        let night = try XCTUnwrap(sleep([span(1, .asleep, 0, 3), span(2, .awake, 3, 4), span(3, .asleep, 4, 6)]))
+        let beats = [beat(1, 1, 60), beat(2, 2, 50), beat(3, 3.5, 90), beat(4, 5, 55), beat(5, 7, 100), beat(6, 5.5, 30, nonce: 8), beat(4, 5, 55)]
+        XCTAssertEqual(night.pulse(beats, nonce: nonce), .init(low: 50, average: 55))
+        XCTAssertNil(night.pulse(Array(beats.prefix(2)), nonce: nonce))
+    }
+
+    func testStepsAreToldApartByDevice() {
+        let steps = DaySteps(total: 5_400.4, sources: [
+            .init(bundle: "com.puentewatch.wearbridge", isOurs: true, steps: 2_477), .init(bundle: "com.apple.health.5F1E", isOurs: false, steps: 4_100),
+            .init(bundle: "com.other.app", isOurs: false, steps: 12)
+        ])
+        XCTAssertEqual([steps.total, steps.watch, steps.phone, steps.others], [5_400, 2_477, 4_100, 12])
+        XCTAssertEqual(DaySteps(total: 0, sources: []).phone, 0)
+    }
+
     func testStagesAreReadFromAppleHealth() {
         XCTAssertEqual(HealthHistoryReader.stage(HKCategoryValueSleepAnalysis.asleepDeep.rawValue), .deep)
         XCTAssertEqual(HealthHistoryReader.stage(HKCategoryValueSleepAnalysis.asleepUnspecified.rawValue), .asleep)

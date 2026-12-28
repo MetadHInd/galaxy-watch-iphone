@@ -13,7 +13,7 @@ struct ToolFrame: Equatable {
     static func decode(_ data: Data) -> Self? {
         guard data.count >= 6, data.first == 1 else { return nil }
         let bytes = Array(data)
-        guard bytes.count <= ([23, 28, 29, 32, 33, 37].contains(bytes[1]) ? 512 : 20) else { return nil }
+        guard bytes.count <= ([23, 28, 29, 32, 33, 37, 40, 42, 43, 46].contains(bytes[1]) ? 512 : 20) else { return nil }
         let id = bytes[2..<6].reversed().reduce(UInt32(0)) { $0 << 8 | UInt32($1) }
         let payload = Array(bytes.dropFirst(6))
         guard id != 0 else { return nil }
@@ -38,6 +38,14 @@ struct ToolFrame: Equatable {
         case 28, 29: guard !payload.isEmpty else { return nil }
         case 31, 36: guard payload.count == 4 else { return nil }
         case 38: guard payload.count == 3, payload[0] <= 2 else { return nil }
+        case 39: guard payload.isEmpty || payload.count == 4 else { return nil }
+        case 41: guard payload.isEmpty || (payload.count == 1 && payload[0] <= 1) else { return nil }
+        case 42: guard payload.count >= 12 else { return nil }
+        case 43, 46: guard payload.count >= 6 else { return nil }
+        case 44: guard payload.count == 2 else { return nil }
+        case 45: guard payload.count == 10, payload[1] <= 1 else { return nil }
+        case 47: guard payload.count == 5 else { return nil }
+        case 40: guard payload.count == Weather.detailsBytes else { return nil }
         case 33: guard payload.count >= 30 else { return nil }
         case 32, 37: guard payload.count >= 6 else { return nil }
         default: return nil
@@ -56,7 +64,7 @@ struct ToolSession {
             guard frame.op == 1 else { return false }
         } else {
             // Answers to the phone's own requests, and what the watch reads or asks to show: they reserve no command
-            if [3, 25, 26, 27, 30, 31, 34, 35, 36, 38].contains(frame.op) { return true }
+            if [3, 25, 26, 27, 30, 31, 34, 35, 36, 38, 39, 41, 42, 43, 47].contains(frame.op) { return true }
             guard (4...8).contains(frame.op) || (18...21).contains(frame.op), frame.id > lastCommand else { return false }
         }
         lastCommand = frame.id

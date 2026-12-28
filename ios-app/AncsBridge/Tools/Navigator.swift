@@ -15,6 +15,8 @@ final class Navigator: NSObject, ObservableObject, CLLocationManagerDelegate {
     private(set) var here: CLLocation?
     /// The moments worth sending to the watch. Nil when the trip ends.
     var changed: ((Guide?) -> Void)?
+    /// Told of every good location of a trip.
+    var located: ((CLLocation) -> Void)?
 
     private lazy var manager: CLLocationManager = {
         let manager = CLLocationManager()
@@ -93,7 +95,15 @@ final class Navigator: NSObject, ObservableObject, CLLocationManagerDelegate {
         path = route.polyline
         track = RouteTrack(path: route.polyline.coordinates, steps: route.steps.map { .init(text: $0.instructions, metres: $0.distance, end: $0.polyline.coordinates.last) }, duration: route.expectedTravelTime)
         map = track.map { RouteStreets(track: $0, mode: trip?.mode ?? .drive, before: map) }
+        map?.ready = { [weak self] in self?.showNewStreets() }
         lost = LostCheck()
+    }
+
+    /// The watch waits for these streets: not until the next second.
+    private func showNewStreets() {
+        guard pace.watched, trip != nil, let now = moment(), let tile = now.tile, tile.key != guide?.tile?.key else { return }
+        guide = now
+        changed?(now)
     }
 
     private func moment() -> Guide? {
@@ -106,7 +116,8 @@ final class Navigator: NSObject, ObservableObject, CLLocationManagerDelegate {
     }
 
     func locationManager(_ manager: CLLocationManager, didUpdateLocations locations: [CLLocation]) {
-        guard let here = locations.last, (0..<100).contains(here.horizontalAccuracy) else { return }
+        guard let here = locations.last, here.isNow(), here.horizontalAccuracy < 100 else { return }
+        located?(here)
         move(to: here)
     }
 

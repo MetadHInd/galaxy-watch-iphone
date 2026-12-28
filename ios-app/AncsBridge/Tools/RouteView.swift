@@ -46,6 +46,8 @@ final class RouteFinder: NSObject, ObservableObject, @MainActor CLLocationManage
     @Published var mode = RouteMode.drive
     @Published private(set) var status: String?
     @Published private(set) var here: CLLocation?
+    /// Where the way is drawn from. It only changes after a real move, not with each location.
+    @Published private(set) var start: CLLocation?
     @Published private(set) var locationOff = false
     struct Suggestion: Hashable {
         let title: String
@@ -79,9 +81,16 @@ final class RouteFinder: NSObject, ObservableObject, @MainActor CLLocationManage
     }
 
     func locationManager(_ manager: CLLocationManager, didUpdateLocations locations: [CLLocation]) {
-        guard let last = locations.last, last.horizontalAccuracy >= 0 else { return }
+        guard let last = locations.last, last.isNow() else { return }
         if here == nil { completer.region = Self.region(last.coordinate) }
         here = last
+        if Self.isAnotherStart(last, after: start) { start = last }
+    }
+
+    /// Another place, or the same one known much better.
+    nonisolated static func isAnotherStart(_ here: CLLocation, after start: CLLocation?) -> Bool {
+        guard let start else { return true }
+        return here.distance(from: start) > 300 || start.horizontalAccuracy > 100 && here.horizontalAccuracy < 50
     }
 
     func locationManagerDidChangeAuthorization(_ manager: CLLocationManager) {
@@ -370,7 +379,7 @@ struct WhereToCard: View {
                 text = ""
             }
             Button { open(RouteRequest()) } label: {
-                Label("Open the map", systemImage: "location.fill").font(.headline).frame(maxWidth: .infinity, minHeight: 32)
+                Label("Open the map", systemImage: "location.fill").font(.headline).foregroundStyle(.white).frame(maxWidth: .infinity, minHeight: 32)
             }
             .buttonStyle(.borderedProminent).tint(Color.action).controlSize(.large)
             if copied {
@@ -481,7 +490,7 @@ struct RouteView: View {
                 tools.clearRouteStatus()
                 picked = finder.chosen.map { MapSelection($0.id) }
             }
-            .task(id: Trip(to: finder.chosen?.id, mode: finder.mode, known: finder.here != nil)) { await draw() }
+            .task(id: Trip(to: finder.chosen?.id, mode: finder.mode, from: finder.start?.timestamp)) { await draw() }
     }
 
     // MARK: Map
@@ -535,7 +544,7 @@ struct RouteView: View {
     private struct Trip: Equatable {
         let to: UUID?
         let mode: RouteMode
-        let known: Bool
+        let from: Date?
     }
 
     /// The way there, for the time and the line. Google Maps on the watch chooses its own.

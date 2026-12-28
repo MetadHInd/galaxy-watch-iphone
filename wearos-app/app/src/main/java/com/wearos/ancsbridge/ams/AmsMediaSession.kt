@@ -1,5 +1,6 @@
 package com.wearos.ancsbridge.ams
 
+import com.wearos.ancsbridge.say
 import android.app.Notification
 import android.app.NotificationManager
 import android.content.Context
@@ -65,10 +66,10 @@ class AmsMediaSession(
             .build()
     }
 
-    private val extraActions = listOf(
-        ExtraAction("wearbridge.LIKE", "Like", R.drawable.ic_thumb_up, AmsConstants.CMD_LIKE_TRACK),
-        ExtraAction("wearbridge.DISLIKE", "Dislike", R.drawable.ic_thumb_down, AmsConstants.CMD_DISLIKE_TRACK),
-        ExtraAction("wearbridge.BOOKMARK", "Save", R.drawable.ic_bookmark, AmsConstants.CMD_BOOKMARK_TRACK)
+    private val extraActions get() = listOf(
+        ExtraAction("wearbridge.LIKE", say(R.string.music_like), R.drawable.ic_thumb_up, AmsConstants.CMD_LIKE_TRACK),
+        ExtraAction("wearbridge.DISLIKE", say(R.string.music_dislike), R.drawable.ic_thumb_down, AmsConstants.CMD_DISLIKE_TRACK),
+        ExtraAction("wearbridge.BOOKMARK", say(R.string.save), R.drawable.ic_bookmark, AmsConstants.CMD_BOOKMARK_TRACK)
     )
 
     // Only the actions the app playing on the iPhone advertises. The iPhone accepts the

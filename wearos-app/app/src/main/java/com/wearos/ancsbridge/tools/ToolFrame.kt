@@ -34,11 +34,20 @@ data class ToolFrame(val op: Int, val id: Long, val payload: ByteArray = byteArr
         32, 37 -> payload.size in 6..MAX_SIZE - 6
         38 -> payload.size == 3 && payload[0].toInt() in 0..2
         33 -> payload.size in 30..MAX_SIZE - 6
+        39 -> payload.isEmpty() || payload.size == 4
+        41 -> payload.isEmpty() || payload.size == 1 && payload[0].toInt() in 0..1
+        40 -> payload.size == WeatherDetails.SIZE
+        42 -> payload.size in 12..MAX_SIZE - 6
+        43 -> payload.size in 6..MAX_SIZE - 6
+        44 -> payload.size == 2
+        45 -> payload.size == 10 && payload[1].toInt() in 0..1
+        46 -> payload.size in 6..MAX_SIZE - 6
+        47 -> payload.size == 5
         else -> false
     }
 
     companion object {
-        private val LONG = listOf(23, 28, 29, 32, 33, 37)
+        private val LONG = listOf(23, 28, 29, 32, 33, 37, 40, 42, 43, 46)
         private const val MAX_SIZE = 512
 
         fun decode(data: ByteArray): ToolFrame? {

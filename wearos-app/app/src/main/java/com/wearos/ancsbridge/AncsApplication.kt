@@ -11,6 +11,8 @@ class AncsApplication : Application() {
 
     override fun onCreate() {
         super.onCreate()
+        Say.app = this
+        com.wearos.ancsbridge.voice.VoiceReply.clean(this)
         createNotificationChannels()
     }
 
@@ -36,69 +38,69 @@ class AncsApplication : Application() {
         val channels = listOf(
             NotificationChannel(
                 CHANNEL_SERVICE,
-                "WearBridge Service",
+                say(R.string.channel_service),
                 NotificationManager.IMPORTANCE_LOW
             ).apply {
-                description = "Background connection to iPhone"
+                description = say(R.string.channel_service_about)
             },
 
             NotificationChannel(
                 CHANNEL_INCOMING_CALL,
-                "Incoming Calls",
+                say(R.string.channel_calls),
                 NotificationManager.IMPORTANCE_HIGH
             ).apply {
-                description = "Incoming phone calls from iPhone"
+                description = say(R.string.channel_calls_about)
                 setBypassDnd(true)
                 lockscreenVisibility = Notification.VISIBILITY_PUBLIC
             },
 
             NotificationChannel(
                 CHANNEL_MESSAGES,
-                "Messages",
+                say(R.string.channel_messages),
                 NotificationManager.IMPORTANCE_HIGH
             ).apply {
-                description = "iMessage, WhatsApp, and other messaging apps"
+                description = say(R.string.channel_messages_about)
             },
 
             NotificationChannel(
                 CHANNEL_EMAIL,
-                "Email",
+                say(R.string.channel_email),
                 NotificationManager.IMPORTANCE_HIGH
             ).apply {
-                description = "Email notifications"
+                description = say(R.string.channel_email_about)
             },
 
             NotificationChannel(
                 CHANNEL_SOCIAL,
-                "Social",
+                say(R.string.channel_social),
                 NotificationManager.IMPORTANCE_HIGH
             ).apply {
-                description = "Social media notifications"
+                description = say(R.string.channel_social_about)
             },
 
             NotificationChannel(
                 CHANNEL_SCHEDULE,
-                "Schedule & Alarms",
+                say(R.string.channel_schedule),
                 NotificationManager.IMPORTANCE_HIGH
             ).apply {
-                description = "Calendar reminders, alarms, and timers from iPhone"
+                description = say(R.string.channel_schedule_about)
                 setBypassDnd(true)
             },
 
             NotificationChannel(
                 CHANNEL_MEDIA,
-                "Now Playing",
+                say(R.string.channel_music),
                 NotificationManager.IMPORTANCE_LOW
             ).apply {
-                description = "Music playing on iPhone"
+                description = say(R.string.channel_music_about)
             },
 
             NotificationChannel(
                 CHANNEL_OTHER,
-                "Other",
+                say(R.string.channel_other),
                 NotificationManager.IMPORTANCE_HIGH
             ).apply {
-                description = "Other notifications"
+                description = say(R.string.channel_other_about)
             }
         )
 

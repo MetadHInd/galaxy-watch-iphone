@@ -1,5 +1,7 @@
 package com.wearos.ancsbridge.viewmodel
 
+import com.wearos.ancsbridge.R
+import com.wearos.ancsbridge.say
 import android.annotation.SuppressLint
 import android.content.BroadcastReceiver
 import android.content.IntentFilter
@@ -80,7 +82,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun scanAndConnect() {
         if (_isScanning.value) return
         _isScanning.value = true
-        _scanStatus.value = "Looking for WearBridge app..."
+        _scanStatus.value = say(R.string.pair_looking)
         discoveredAppleDevices.clear()
 
         scanJob = viewModelScope.launch {
@@ -89,7 +91,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             launch {
                 delay(10_000)
                 if (_isScanning.value && !found) {
-                    _scanStatus.value = "WearBridge app not found.\nOpen it on your iPhone."
+                    _scanStatus.value = say(R.string.pair_not_found)
                     stopScan()
                 }
             }
@@ -98,7 +100,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 scanner.scanForCompanion().collect { result ->
                     found = true
                     Log.i("MainViewModel", "Found companion: rssi=${result.rssi}")
-                    _scanStatus.value = "Found iPhone! Connecting..."
+                    _scanStatus.value = say(R.string.pair_found)
                     stopScan()
                     ReconnectMode.set(getApplication(), ReconnectMode.AUTO_CONNECT)
                     connectToDevice(result.device.address)
@@ -107,7 +109,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             } catch (e: CancellationException) {
                 throw e // stopScan() ends the scan this way, also after finding the iPhone
             } catch (e: Exception) {
-                _scanStatus.value = "Scan error: ${e.message}"
+                _scanStatus.value = say(R.string.pair_scan_error, e.message.orEmpty())
                 _isScanning.value = false
             }
         }
@@ -122,24 +124,24 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun pairWithoutApp() {
         if (_isScanning.value) return
         _isScanning.value = true
-        _scanStatus.value = "On iPhone: Settings →\nBluetooth → tap\n\"${advertiser.advertisedName}\""
+        _scanStatus.value = say(R.string.pair_on_iphone, advertiser.advertisedName)
 
         scanJob = viewModelScope.launch {
             try {
                 val device = withTimeoutOrNull(PAIRING_WINDOW_MS) { advertiser.advertise().first() }
                 if (device == null) {
                     stopScan()
-                    _scanStatus.value = "iPhone didn't connect.\nTap Pair Without App\nto try again."
+                    _scanStatus.value = say(R.string.pair_no_answer)
                     return@launch
                 }
                 Log.i("MainViewModel", "iPhone linked in")
-                _scanStatus.value = "iPhone connected!\nAccept the pairing\nrequest on it."
+                _scanStatus.value = say(R.string.pair_accept)
                 ReconnectMode.set(getApplication(), ReconnectMode.ADVERTISE)
                 connectToDevice(device.address)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                _scanStatus.value = "Advertising error: ${e.message}"
+                _scanStatus.value = say(R.string.pair_advertise_error, e.message.orEmpty())
                 _isScanning.value = false
             }
         }
@@ -217,12 +219,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun showPairWithoutAppPermissionDenied() {
-        _scanStatus.value = "Nearby devices permission is needed\nfor pairing without the app."
+        _scanStatus.value = say(R.string.pair_need_permission)
     }
 
     private fun connectToBestDevice() {
         if (discoveredAppleDevices.isEmpty()) {
-            _scanStatus.value = "No Apple devices found"
+            _scanStatus.value = say(R.string.pair_none)
             return
         }
 
@@ -233,7 +235,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
         val name = best.device.name ?: best.device.address
         Log.i("MainViewModel", "Connecting to best Apple device: rssi=${best.rssi}")
-        _scanStatus.value = "Connecting to $name..."
+        _scanStatus.value = say(R.string.pair_connecting_to, name)
         connectToDevice(best.device.address)
     }
 

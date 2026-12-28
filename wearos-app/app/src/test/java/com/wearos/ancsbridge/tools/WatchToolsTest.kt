@@ -6,6 +6,8 @@ import org.junit.Before
 import org.junit.Test
 
 class WatchToolsTest {
+    @get:org.junit.Rule internal val words = com.wearos.ancsbridge.RealWords()
+
     private val writes = mutableListOf<ToolFrame>()
     private val watch = WatchTools
 
@@ -15,6 +17,22 @@ class WatchToolsTest {
     }
 
     @After fun disconnect() = watch.disconnected()
+
+    @Test fun headphonesAreAskedOfATrustedPhoneAndItsAnswerIsHeard() {
+        assertFalse(watch.askHeadphones())
+        grant(1)
+        assertTrue(watch.askHeadphones())
+        assertEquals(WatchTools.OP_HEADPHONES, writes.last().op)
+        val heard = mutableListOf<Boolean>()
+        watch.onHeadphones = { heard += it }
+        try {
+            watch.receive(ToolFrame(41, watch.helloId, byteArrayOf(1)))
+            watch.receive(ToolFrame(41, watch.helloId, byteArrayOf(0)))
+            watch.receive(ToolFrame(41, watch.helloId))
+            watch.receive(ToolFrame(41, watch.helloId + 1, byteArrayOf(1)))
+            assertEquals(listOf(true, false), heard)
+        } finally { watch.onHeadphones = null }
+    }
 
     @Test fun resyncRequiresFreshHelloAndDoesNotReplayCommands() {
         grant(31)
@@ -256,5 +274,22 @@ class WatchToolsTest {
         assertEquals(before, writes.size)
         assertEquals(1, watch.zoom)
         assertFalse(watch.isRecording)
+    }
+
+    @Test fun `an unanswered hello is said again with the same id until the iPhone answers`() {
+        val said = mutableListOf<ToolFrame>()
+        WatchTools.disconnected()
+        WatchTools.helloAgain()
+        WatchTools.beginSession { said.add(requireNotNull(ToolFrame.decode(it))) }
+        assertTrue(WatchTools.isWaitingForPhone)
+        WatchTools.helloAgain()
+        assertEquals(listOf(WatchTools.OP_HELLO, WatchTools.OP_HELLO), said.map { it.op })
+        assertEquals(1, said.map { it.id }.toSet().size)
+        WatchTools.receive(ToolFrame(WatchTools.OP_STATE, WatchTools.helloId, byteArrayOf(0)))
+        assertFalse(WatchTools.isWaitingForPhone)
+        WatchTools.helloAgain()
+        assertEquals(2, said.count { it.op == WatchTools.OP_HELLO })
+        WatchTools.disconnected()
+        assertEquals(listOf(4L, 8, 30, 60, 300, 300), List(6) { WatchTools.helloWait(it) / 1_000 })
     }
 }

@@ -1,5 +1,6 @@
 package com.wearos.ancsbridge.tools
 
+import com.wearos.ancsbridge.say
 import android.app.Notification
 import android.app.NotificationManager
 import android.app.PendingIntent
@@ -33,8 +34,8 @@ internal object RouteAlert {
         val pending = PendingIntent.getActivity(context, ID + 1, open, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
         val alert = NotificationCompat.Builder(context, AncsApplication.CHANNEL_OTHER)
             .setSmallIcon(R.drawable.ic_location)
-            .setContentTitle("Route from your iPhone")
-            .setContentText("Tap to see the next turn. ${guide.time()}, ${guide.distance(guide.left)}")
+            .setContentTitle(say(R.string.route_alert))
+            .setContentText(say(R.string.route_alert_text, guide.time(), guide.distance(guide.left)))
             .setCategory(Notification.CATEGORY_NAVIGATION)
             .setPriority(NotificationCompat.PRIORITY_MAX)
             .setContentIntent(pending)
@@ -72,14 +73,14 @@ internal object RouteAlert {
         val pending = PendingIntent.getActivity(context, ID, open, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
         val alert = NotificationCompat.Builder(context, AncsApplication.CHANNEL_OTHER)
             .setSmallIcon(R.drawable.ic_location)
-            .setContentTitle("Route from your iPhone")
-            .setContentText("Tap to start in Google Maps")
+            .setContentTitle(say(R.string.route_alert))
+            .setContentText(say(R.string.route_alert_maps))
             .setCategory(Notification.CATEGORY_NAVIGATION)
             .setPriority(NotificationCompat.PRIORITY_MAX)
             .setAutoCancel(true)
             .setContentIntent(pending)
             .setFullScreenIntent(pending, true)
-            .addAction(R.drawable.ic_location, "Start", pending)
+            .addAction(R.drawable.ic_location, say(R.string.route_start), pending)
             .build()
         context.getSystemService(NotificationManager::class.java).notify(ID, alert)
         return true

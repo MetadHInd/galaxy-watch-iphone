@@ -17,8 +17,12 @@ class NotificationActionReceiver : BroadcastReceiver() {
         const val ACTION_POSITIVE = "com.wearos.ancsbridge.ACTION_POSITIVE"
         const val ACTION_NEGATIVE = "com.wearos.ancsbridge.ACTION_NEGATIVE"
         const val ACTION_LOCAL_DISMISS = "com.wearos.ancsbridge.LOCAL_DISMISS"
+        /** Opens the screen of a chat. */
+        const val ACTION_OPEN_CHAT = "com.wearos.ancsbridge.OPEN_CHAT"
         const val ACTION_REPLY = "com.wearos.ancsbridge.REPLY"
         const val EXTRA_NOTIFICATION_UID = "notification_uid"
+        /** Id of the card on the watch: one card may hold several notifications. */
+        const val EXTRA_CARD = "card"
         const val EXTRA_APP = "app"
         const val EXTRA_SENDER = "sender"
         const val KEY_REPLY = "reply"
@@ -28,10 +32,11 @@ class NotificationActionReceiver : BroadcastReceiver() {
          * the receiver is declared without an intent filter, so an implicit intent
          * (action + package only) matches nothing and the button silently does nothing.
          */
-        fun intent(context: Context, action: String, notificationUid: Long): Intent =
+        fun intent(context: Context, action: String, notificationUid: Long, card: Int): Intent =
             Intent(context, NotificationActionReceiver::class.java)
                 .setAction(action)
                 .putExtra(EXTRA_NOTIFICATION_UID, notificationUid)
+                .putExtra(EXTRA_CARD, card)
     }
 
     override fun onReceive(context: Context, intent: Intent) {
@@ -43,7 +48,7 @@ class NotificationActionReceiver : BroadcastReceiver() {
 
         if (intent.action == ACTION_LOCAL_DISMISS) {
             // A swipe only updates local grouping. Never start a service or write ANCS.
-            AncsService.onLocalDismiss(uid)
+            AncsService.onLocalDismiss(intent.getIntExtra(EXTRA_CARD, 0))
             return
         }
         if (intent.action == ACTION_REPLY) {
@@ -51,7 +56,7 @@ class NotificationActionReceiver : BroadcastReceiver() {
             val payload = MessageReply.build(intent.getStringExtra(EXTRA_APP).orEmpty(), intent.getStringExtra(EXTRA_SENDER).orEmpty(), text) ?: return
             context.startService(Intent(context, AncsService::class.java).apply {
                 action = AncsService.ACTION_SEND_MESSAGE_REPLY
-                putExtra(EXTRA_NOTIFICATION_UID, uid)
+                putExtra(EXTRA_CARD, intent.getIntExtra(EXTRA_CARD, 0))
                 putExtra(AncsService.EXTRA_QUICK_REPLY_TEXT, payload)
             })
             return
@@ -71,6 +76,7 @@ class NotificationActionReceiver : BroadcastReceiver() {
         val serviceIntent = Intent(context, AncsService::class.java).apply {
             action = AncsService.ACTION_PERFORM_NOTIFICATION_ACTION
             putExtra(EXTRA_NOTIFICATION_UID, uid)
+            putExtra(EXTRA_CARD, intent.getIntExtra(EXTRA_CARD, 0))
             putExtra(AncsService.EXTRA_ACTION_ID, actionId)
         }
         context.startService(serviceIntent)

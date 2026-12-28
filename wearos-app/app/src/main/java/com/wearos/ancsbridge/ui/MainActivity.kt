@@ -1,5 +1,7 @@
 package com.wearos.ancsbridge.ui
 
+import com.wearos.ancsbridge.R
+import com.wearos.ancsbridge.say
 import android.Manifest
 import android.content.Context
 import android.content.Intent
@@ -43,7 +45,7 @@ internal val STARTUP_REQUIRED_PERMISSIONS = listOf(
 internal fun canStartBridge(granted: (String) -> Boolean): Boolean = STARTUP_REQUIRED_PERMISSIONS.all(granted)
 
 internal fun shortcutPage(page: String?, legacyTools: Boolean): String = when (page) {
-    "camera", "find", "status", "weather", "agenda", "guide_route" -> page
+    "camera", "find", "status", "weather", "agenda", "guide_route", "chat", "shared" -> page
     null -> if (legacyTools) "tools" else "home"
     else -> "home"
 }
@@ -57,6 +59,7 @@ class MainActivity : ComponentActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         dismissLocalCard(intent)
+        openChat(intent)
         setIntent(intent)
         if (intent.hasExtra("wearbridge_page") || intent.getBooleanExtra("open_tools", false)) launchSequence++
     }
@@ -91,7 +94,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        if (savedInstanceState == null) dismissLocalCard(intent)
+        if (savedInstanceState == null) { dismissLocalCard(intent); openChat(intent) }
 
         requestPermissionsIfNeeded()
 
@@ -113,11 +116,17 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    private fun openChat(intent: Intent) {
+        if (intent.action != NotificationActionReceiver.ACTION_OPEN_CHAT || !intent.hasExtra(NotificationActionReceiver.EXTRA_CARD)) return
+        AncsService.openChat(getSystemService(android.app.NotificationManager::class.java), intent.getIntExtra(NotificationActionReceiver.EXTRA_CARD, 0))
+        intent.removeExtra(NotificationActionReceiver.EXTRA_CARD)
+        intent.putExtra("wearbridge_page", "chat")
+    }
+
     private fun dismissLocalCard(intent: Intent) {
         if (intent.action != NotificationActionReceiver.ACTION_LOCAL_DISMISS) return
-        val uid = intent.getLongExtra(NotificationActionReceiver.EXTRA_NOTIFICATION_UID, -1)
-        if (uid >= 0) AncsService.onLocalDismiss(uid)
-        intent.removeExtra(NotificationActionReceiver.EXTRA_NOTIFICATION_UID)
+        AncsService.onLocalDismiss(intent.getIntExtra(NotificationActionReceiver.EXTRA_CARD, 0))
+        intent.removeExtra(NotificationActionReceiver.EXTRA_CARD)
     }
 
     override fun onResume() {
@@ -220,7 +229,7 @@ class MainActivity : ComponentActivity() {
     private fun promptBatteryExemptionIfNeeded() {
         val pm = getSystemService(PowerManager::class.java)
         if (pm.isIgnoringBatteryOptimizations(packageName)) {
-            android.widget.Toast.makeText(this, "Background access already allowed", android.widget.Toast.LENGTH_SHORT).show()
+            android.widget.Toast.makeText(this, say(R.string.background_already), android.widget.Toast.LENGTH_SHORT).show()
             return
         }
         try {
@@ -231,7 +240,7 @@ class MainActivity : ComponentActivity() {
                 )
             )
         } catch (e: Exception) {
-            android.widget.Toast.makeText(this, "Check battery settings on this watch", android.widget.Toast.LENGTH_SHORT).show()
+            android.widget.Toast.makeText(this, say(R.string.background_check), android.widget.Toast.LENGTH_SHORT).show()
             Log.w("MainActivity", "Battery exemption prompt failed: ${e.javaClass.simpleName}")
         }
     }

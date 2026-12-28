@@ -1,8 +1,9 @@
 package com.wearos.ancsbridge.ui
 
+import com.wearos.ancsbridge.R
+import com.wearos.ancsbridge.say
 import android.content.Context
 import androidx.activity.compose.BackHandler
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -22,14 +23,10 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.wear.compose.foundation.lazy.ScalingLazyColumn
-import androidx.wear.compose.material3.Button
-import androidx.wear.compose.material3.ButtonDefaults
-import androidx.wear.compose.material3.FilledTonalButton
 import androidx.wear.compose.material3.SwipeToReveal
 import androidx.wear.compose.material3.Icon
 import androidx.compose.material.icons.Icons
@@ -152,23 +149,23 @@ fun CallReplySettings(onBack: () -> Unit) {
     fun commit(target: Int) {
         val normalized = CallReplyPolicy.normalize(draft)
         if (normalized == null) {
-            error = "Use 1-80 bytes. No | or line breaks."
+            error = say(R.string.replies_error_size)
             return
         }
         if (target < 0) {
             if (replies.size >= CallReplyPolicy.MAX_REPLIES) {
-                error = "Limit is ${CallReplyPolicy.MAX_REPLIES} replies."
+                error = say(R.string.replies_error_limit, CallReplyPolicy.MAX_REPLIES)
                 return
             }
             if (!CallReplyPolicy.canAdd(replies.toList(), normalized)) {
-                error = "Already in list."
+                error = say(R.string.replies_error_repeated)
                 return
             }
             replies.add(normalized)
         } else {
             val others = replies.filterIndexed { i, _ -> i != target }
             if (normalized in others) {
-                error = "Already in list."
+                error = say(R.string.replies_error_repeated)
                 return
             }
             replies[target] = normalized
@@ -191,13 +188,7 @@ fun CallReplySettings(onBack: () -> Unit) {
         verticalArrangement = Arrangement.spacedBy(6.dp)
     ) {
         item {
-            Text(
-                text = "Decline replies",
-                fontSize = 14.sp,
-                fontWeight = FontWeight.Bold,
-                textAlign = TextAlign.Center,
-                color = Color.White
-            )
+            Title(say(R.string.replies_title), Ink.Green)
         }
 
         val editing = editIndex
@@ -212,21 +203,21 @@ fun CallReplySettings(onBack: () -> Unit) {
                     singleLine = true,
                     textStyle = TextStyle(
                         color = Color.White,
-                        fontSize = 13.sp,
+                        fontSize = 15.sp,
                         textAlign = TextAlign.Center
                     ),
                     cursorBrush = SolidColor(Color.White),
                     modifier = Modifier
                         .fillMaxWidth(0.9f)
-                        .background(Color(0xFF1F2937))
+                        .card(Ink.FillGreen)
                         .padding(8.dp)
                 )
             }
             item {
                 Text(
-                    text = "${CallReplyPolicy.byteLength(draft)}/${CallReplyPolicy.MAX_BYTES} bytes",
-                    fontSize = 11.sp,
-                    color = Color.Gray,
+                    text = say(R.string.replies_bytes, CallReplyPolicy.byteLength(draft), CallReplyPolicy.MAX_BYTES),
+                    fontSize = 14.sp,
+                    color = Ink.Quiet,
                     textAlign = TextAlign.Center
                 )
             }
@@ -234,28 +225,28 @@ fun CallReplySettings(onBack: () -> Unit) {
                 item {
                     Text(
                         text = message,
-                        fontSize = 11.sp,
-                        color = Color(0xFFEF4444),
+                        fontSize = 14.sp,
+                        color = Ink.Red,
                         textAlign = TextAlign.Center
                     )
                 }
             }
-            item { Button(onClick = { commit(editing) }) { Text("Save") } }
-            item { FilledTonalButton(onClick = { editIndex = null }) { Text("Cancel") } }
+            item { PaintButton(onClick = { commit(editing) }) { Text(say(R.string.save)) } }
+            item { PaintButton(onClick = { editIndex = null }) { Text(say(R.string.cancel)) } }
             if (editing > 0) {
                 item {
-                    FilledTonalButton(onClick = {
+                    PaintButton(onClick = {
                         val before = replies.toList()
                         replies.add(0, replies.removeAt(editing))
                         persist()
                         undoSnapshot = before
                         editIndex = null
-                    }, enabled = draft == replies[editing]) { Text("Move to top") }
+                    }, enabled = draft == replies[editing]) { Text(say(R.string.replies_to_top)) }
                 }
             }
             if (editing >= 0 && replies.size > 1) {
                 item {
-                    Button(onClick = {
+                    PaintButton(onClick = {
                         val before = replies.toList()
                         val next = CallReplyPolicy.removing(replies.toList(), editing)
                         replies.clear()
@@ -263,26 +254,26 @@ fun CallReplySettings(onBack: () -> Unit) {
                         persist()
                         undoSnapshot = before
                         editIndex = null
-                    }, colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF7F1D1D))) { Text("Delete reply") }
+                    }, color = Ink.FillRed) { Text(say(R.string.replies_delete)) }
                 }
             }
         } else {
-            item { Text("Tap a reply to edit it on this watch.", fontSize = 12.sp, textAlign = TextAlign.Center) }
+            item { Text(say(R.string.replies_hint), fontSize = 14.sp, textAlign = TextAlign.Center) }
             undoSnapshot?.let { snapshot ->
                 item {
-                    FilledTonalButton(onClick = {
+                    PaintButton(onClick = {
                         replies.clear()
                         replies.addAll(snapshot)
                         persist()
                         undoSnapshot = null
-                    }, modifier = Modifier.fillMaxWidth(0.7f)) { Text("Undo", fontSize = 12.sp) }
+                    }, modifier = Modifier.fillMaxWidth(0.7f)) { Text(say(R.string.undo)) }
                 }
             }
             val displayed = replies.toList()
             items(displayed.size, key = { displayed[it] }) { index ->
                 val reply = displayed[index]
                 val row: @Composable () -> Unit = {
-                    FilledTonalButton(onClick = {
+                    PaintButton(onClick = {
                         draft = reply
                         error = null
                         confirmReset = false
@@ -299,11 +290,11 @@ fun CallReplySettings(onBack: () -> Unit) {
                 }
                 if (displayed.size == 1) row() else SwipeToReveal(
                     primaryAction = {
-                        PrimaryActionButton({ change(false) }, { Icon(Icons.Rounded.Delete, "Delete") }, { Text("Delete") })
+                        PrimaryActionButton({ change(false) }, { Icon(Icons.Rounded.Delete, say(R.string.delete)) }, { Text(say(R.string.delete)) })
                     },
                     onSwipePrimaryAction = { change(false) },
                     secondaryAction = if (index == 0) null else ({
-                        SecondaryActionButton({ change(true) }, { Icon(Icons.Rounded.VerticalAlignTop, "Move to top") })
+                        SecondaryActionButton({ change(true) }, { Icon(Icons.Rounded.VerticalAlignTop, say(R.string.replies_to_top)) })
                     })
                 ) { row() }
             }
@@ -312,38 +303,38 @@ fun CallReplySettings(onBack: () -> Unit) {
         if (editing == null) {
             if (replies.size < CallReplyPolicy.MAX_REPLIES) {
                 item {
-                    Button(
+                    PaintButton(
                         onClick = {
                             draft = ""
                             error = null
                             editIndex = -1
                         },
                         modifier = Modifier.fillMaxWidth(0.7f),
-                        colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF3B82F6))
+                        color = Ink.FillBlue
                     ) {
-                        Text("Add reply", fontSize = 12.sp)
+                        Text(say(R.string.replies_add))
                     }
                 }
             }
 
             item {
                 if (!confirmReset) {
-                    Button(
+                    PaintButton(
                         onClick = { confirmReset = true },
                         modifier = Modifier.fillMaxWidth(0.7f),
-                        colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF374151))
+                        color = Ink.Key
                     ) {
-                        Text("Reset defaults", fontSize = 12.sp)
+                        Text(say(R.string.replies_reset))
                     }
                 } else {
                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
                         Text(
-                            text = "Restore default replies?",
-                            fontSize = 11.sp,
+                            text = say(R.string.replies_reset_ask),
+                            fontSize = 14.sp,
                             textAlign = TextAlign.Center
                         )
                         Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                            Button(
+                            PaintButton(
                                 onClick = {
                                     store.reset()
                                     replies.clear()
@@ -351,15 +342,15 @@ fun CallReplySettings(onBack: () -> Unit) {
                                     undoSnapshot = null
                                     confirmReset = false
                                 },
-                                colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFEF4444))
+                                color = Ink.FillRed
                             ) {
-                                Text("Confirm", fontSize = 11.sp)
+                                Text(say(R.string.confirm))
                             }
-                            Button(
+                            PaintButton(
                                 onClick = { confirmReset = false },
-                                colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF374151))
+                                color = Ink.Key
                             ) {
-                                Text("Cancel", fontSize = 11.sp)
+                                Text(say(R.string.cancel))
                             }
                         }
                     }
@@ -367,12 +358,12 @@ fun CallReplySettings(onBack: () -> Unit) {
             }
 
             item {
-                Button(
+                PaintButton(
                     onClick = onBack,
                     modifier = Modifier.fillMaxWidth(0.7f),
-                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF374151))
+                    color = Ink.Key
                 ) {
-                    Text("Back", fontSize = 13.sp)
+                    Text(say(R.string.back))
                 }
             }
         }

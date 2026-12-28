@@ -123,21 +123,26 @@ struct GuidePace {
     }
 }
 
+extension CLLocation {
+    /// iOS may first give the last place it knew, even in another city: a route must never start there.
+    func isNow(at now: Date = Date()) -> Bool { horizontalAccuracy >= 0 && now.timeIntervalSince(timestamp) < 20 }
+}
+
 /// Says when the iPhone left the route or goes the wrong way. Pure.
 struct LostCheck {
     private var strays = 0
     private var farthest = 0.0
 
-    /// One answer for each location, about a second apart. Three in a row, as a GPS may jump.
+    /// One answer for each location, about a second apart. Three in a row, as a GPS may jump, or two when it is clearly another street.
     mutating func isLost(off: Double, accuracy: Double, along: Double) -> Bool {
         farthest = max(farthest, along)
         let stray = off > max(35, accuracy * 1.5) || farthest - along > max(80, accuracy * 2)
         strays = stray ? strays + 1 : 0
-        return strays >= 3
+        return strays >= (off > max(60, accuracy * 2.5) ? 2 : 3)
     }
 
-    /// Without an answer, again in ten seconds.
-    mutating func wait() { strays = -10 }
+    /// Without an answer, again in a few seconds.
+    mutating func wait() { strays = -4 }
 }
 
 /// Follows a path: how far along the iPhone is, and what comes next. Pure.

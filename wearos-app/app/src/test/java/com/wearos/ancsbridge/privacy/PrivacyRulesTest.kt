@@ -42,7 +42,7 @@ class PrivacyRulesTest {
         for (section in listOf("cloud-backup", "device-transfer")) {
             val excludes = (rules.getElementsByTagName(section).item(0) as Element).getElementsByTagName("exclude")
             val whole = (0 until excludes.length).map { excludes.item(it) as Element }
-                .filter { it.getAttribute("path") == "./" }.map { it.getAttribute("domain") }.toSet()
+                .filter { it.getAttribute("path") == "." }.map { it.getAttribute("domain") }.toSet()
             assertTrue("$section excludes $whole", whole.containsAll(setOf("database", "sharedpref")))
         }
     }

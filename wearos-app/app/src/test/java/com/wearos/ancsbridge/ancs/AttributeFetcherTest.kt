@@ -64,6 +64,23 @@ class AttributeFetcherTest {
     }
 
     @Test
+    fun `a response without its beginning is asked for again, shorter from then on`() = runTest {
+        val lengths = mutableListOf<Int>()
+        val fetcher = AttributeFetcher(DataSourceAssembler()) { lengths += (it[13].toInt() and 0xFF) or (it[14].toInt() and 0xFF shl 8); true }
+        val first = async { fetcher.fetch(event(1), attrs) }
+        runCurrent()
+        assertNull(fetcher.onData("the end of a long message".toByteArray()))
+        testScheduler.advanceTimeBy(5_001)
+        assertEquals("Alice", fetcher.onData(response(1, "Alice"))?.title)
+        assertTrue(first.await())
+        val second = async { fetcher.fetch(event(2), attrs) }
+        runCurrent()
+        fetcher.onData(response(2, "Bob"))
+        assertTrue(second.await())
+        assertEquals(listOf(AncsConstants.MAX_MESSAGE_LENGTH, AttributeFetcher.SHORT_MESSAGE, AttributeFetcher.SHORT_MESSAGE), lengths)
+    }
+
+    @Test
     fun `a failed write moves on immediately and clears the request`() = runTest {
         val fetcher = AttributeFetcher(DataSourceAssembler()) { false }
         assertFalse(fetcher.fetch(event(1), attrs))

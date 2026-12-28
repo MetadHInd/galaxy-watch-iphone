@@ -168,7 +168,7 @@ class HealthConnectReader(
         pollJob = scope.launch(Dispatchers.Default) {
             while (isActive) {
                 try {
-                    pollOnce()
+                    if (!pollOnce()) return@launch
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: Exception) {
@@ -184,14 +184,15 @@ class HealthConnectReader(
         pollJob = null
     }
 
-    private suspend fun pollOnce() {
+    /** False when the watch does not have Health Connect: asking again would only spend battery until the app starts again. */
+    private suspend fun pollOnce(): Boolean {
         // getOrCreate throws when the provider is unavailable; runCatching turns
         // that into a null client (supported API surface only).
         val hc = client ?: runCatching { HealthConnectClient.getOrCreate(context) }
             .getOrNull()?.also { client = it }
         if (hc == null) {
             Log.i(TAG, "Health Connect unavailable on this device — sleep/workouts not collected")
-            return
+            return false
         }
 
         val granted = hc.permissionController.getGrantedPermissions()
@@ -199,7 +200,7 @@ class HealthConnectReader(
         val readWorkouts = exercisePermission in granted
         if (!readSleep && !readWorkouts) {
             Log.i(TAG, "Health Connect sleep/exercise permissions not granted — nothing to collect")
-            return
+            return true
         }
 
         val now = Instant.now()
@@ -213,6 +214,7 @@ class HealthConnectReader(
         // Isolated: a revoked or failing sleep read does not stop exercise import.
         if (readSleep) runIsolated("sleep") { importSleep(hc, filter) }
         if (readWorkouts) runIsolated("exercise") { importWorkouts(hc, filter, grants) }
+        return true
     }
 
     /** Runs one metric's import and returns the number of records committed. */

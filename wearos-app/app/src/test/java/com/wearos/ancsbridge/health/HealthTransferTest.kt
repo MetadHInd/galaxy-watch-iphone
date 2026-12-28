@@ -174,6 +174,33 @@ class HealthTransferTest {
         assertEquals("nothing new, nothing sent", 1, store.dataBatches().size)
     }
 
+    /** A new link: the battery level is saved and asks to send while the first sweep is still going. */
+    @Test
+    fun connectingSendsEachWaitingRecordOnceAndRetriesWithoutAck() = runTest {
+        val store = FakeStore()
+        store.rows += listOf(hr(1), hr(2))
+        val transfer = store.transfer(this, fullBatch)
+        var first = true
+        store.beforeDataWrite = {
+            if (first) {
+                first = false
+                store.rows += hr(3)
+                transfer.sendNow()
+            }
+        }
+        val job = launch { transfer.run() }
+        advanceTimeBy(100) // the pause between two writes
+        runCurrent()
+        assertEquals(listOf(listOf(1L, 2L), listOf(3L)), store.dataBatches())
+        advanceTimeBy(29_000)
+        runCurrent()
+        assertEquals("nothing twice while the answer may still come", 2, store.dataBatches().size)
+        advanceTimeBy(2_000)
+        runCurrent()
+        assertEquals("no answer: all of them again", listOf(1L, 2L, 3L), store.dataBatches().drop(2).flatten())
+        job.cancel()
+    }
+
     @Test
     fun failedHelloGatesAllDataUntilRetryAfterThirtySeconds() = runTest {
         val store = FakeStore()

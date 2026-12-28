@@ -14,6 +14,7 @@ struct AddWatchView: View {
     var body: some View {
         NavigationStack {
             PageList {
+                BannerSection(function: .watches)
                 Section("1 · Make this iPhone discoverable") {
                     if manager.bluetoothState == .unauthorized {
                         Link("Allow Bluetooth in app settings", destination: URL(string: UIApplication.openSettingsURLString)!)
@@ -35,7 +36,7 @@ struct AddWatchView: View {
                     TimelineView(.periodic(from: .now, by: 60)) { clock in
                         let state = BridgeState.current(bluetooth: manager.bluetoothState,
                             subscribed: manager.isWatchSubscribed, signal: manager.lastBridgeSignal, now: clock.date)
-                        Label("\(manager.directory.selected?.title ?? "Watch"): \(state.rawValue)", systemImage: state.symbol)
+                        Label([manager.directory.selected?.title, state.headline].compactMap { $0 }.joined(separator: ": "), systemImage: state.symbol)
                     }
                 }
                 Section("3 · Share notifications") {

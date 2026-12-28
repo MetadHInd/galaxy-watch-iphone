@@ -134,6 +134,18 @@ final class CompanionServiceTests: XCTestCase {
         XCTAssertEqual(pending.take("new"), "text")
     }
 
+    func testAReplyIsOnlyAcceptedWhenItWillBeSeen() {
+        func reaches(active: Bool = false, allowed: Bool = true, banner: Bool = false, list: Bool = false, lock: Bool = false) -> Bool {
+            QuickReplyReach.reaches(appActive: active, allowed: allowed, banner: banner, list: list, lockScreen: lock)
+        }
+        XCTAssertTrue(reaches(active: true, allowed: false))
+        XCTAssertFalse(reaches(allowed: false, banner: true, list: true, lock: true))
+        XCTAssertFalse(reaches())
+        XCTAssertTrue(reaches(banner: true))
+        XCTAssertTrue(reaches(list: true))
+        XCTAssertTrue(reaches(lock: true))
+    }
+
     func testNotificationCarriesNoReplyContent() {
         let content = QuickReplyLauncher.notificationContent()
         XCTAssertEqual(content.title, "Quick reply from your watch")

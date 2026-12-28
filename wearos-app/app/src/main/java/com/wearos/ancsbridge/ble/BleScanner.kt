@@ -1,5 +1,7 @@
 package com.wearos.ancsbridge.ble
 
+import com.wearos.ancsbridge.R
+import com.wearos.ancsbridge.say
 import android.annotation.SuppressLint
 import android.bluetooth.BluetoothManager
 import android.bluetooth.le.ScanCallback
@@ -36,7 +38,7 @@ class BleScanner(private val context: Context) {
      */
     fun scanForCompanion(): Flow<ScanResult> = callbackFlow {
         if (!isBluetoothEnabled) {
-            close(IllegalStateException("Bluetooth is not enabled"))
+            close(IllegalStateException(say(R.string.error_bluetooth_disabled)))
             return@callbackFlow
         }
 
@@ -48,7 +50,7 @@ class BleScanner(private val context: Context) {
 
             override fun onScanFailed(errorCode: Int) {
                 Log.e(TAG, "Companion scan failed: $errorCode")
-                close(RuntimeException("BLE scan failed: $errorCode"))
+                close(RuntimeException(say(R.string.error_scan, errorCode)))
             }
         }
 
@@ -75,7 +77,7 @@ class BleScanner(private val context: Context) {
      */
     fun scan(): Flow<ScanResult> = callbackFlow {
         if (!isBluetoothEnabled) {
-            close(IllegalStateException("Bluetooth is not enabled"))
+            close(IllegalStateException(say(R.string.error_bluetooth_disabled)))
             return@callbackFlow
         }
 
@@ -87,7 +89,7 @@ class BleScanner(private val context: Context) {
 
             override fun onScanFailed(errorCode: Int) {
                 Log.e(TAG, "Scan failed with error: $errorCode")
-                close(RuntimeException("BLE scan failed: $errorCode"))
+                close(RuntimeException(say(R.string.error_scan, errorCode)))
             }
         }
 

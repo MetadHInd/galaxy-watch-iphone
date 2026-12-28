@@ -1,5 +1,6 @@
 name: AncsBridge
 options:
+  developmentLanguage: en
   bundleIdPrefix: com.wearos
   deploymentTarget:
     iOS: "26.0"
@@ -47,14 +48,27 @@ targets:
         CFBundleURLTypes:
           - CFBundleURLSchemes: [wearbridge]
         NSContactsUsageDescription: Call your contacts from the watch and open the right chat when you reply from it.
+        NSAlarmKitUsageDescription: Ring this iPhone when the watch looks for it, even in Silent mode.
         NSCalendarsFullAccessUsageDescription: Show your next events on the watch when you turn it on.
         NSRemindersFullAccessUsageDescription: Show your dated reminders next to your events on the watch.
         NSLocationWhenInUseUsageDescription: Find places near you, guide you there on the watch, and read the forecast and the altitude of where you are.
         NSCameraUsageDescription: Capture photos and optional silent videos with your paired watch while the WearBridge camera preview is visible.
         NSPhotoLibraryAddUsageDescription: Save photos and silent videos taken with the WearBridge camera to Photos.
+        CFBundleDocumentTypes:
+          - CFBundleTypeName: Audio or picture for the watch
+            CFBundleTypeRole: Viewer
+            LSHandlerRank: Alternate
+            LSItemContentTypes: [public.audio, public.image, com.wearos.ancsbridge.opus]
+        LSSupportsOpeningDocumentsInPlace: false
+        UTImportedTypeDeclarations:
+          - UTTypeIdentifier: com.wearos.ancsbridge.opus
+            UTTypeDescription: Opus audio
+            UTTypeConformsTo: [public.audio]
+            UTTypeTagSpecification:
+              public.filename-extension: [opus, ogg]
         NSBluetoothAlwaysUsageDescription: "WearBridge needs Bluetooth to connect to your watch and forward notifications."
         NSBluetoothPeripheralUsageDescription: "WearBridge needs Bluetooth to be discoverable by your watch."
-        NSHealthShareUsageDescription: "WearBridge shows activity trends, heart rate, sleep, workouts and routes it saved in Apple Health for your selected watch."
+        NSHealthShareUsageDescription: "WearBridge shows activity trends, heart rate, sleep, workouts and routes it saved in Apple Health for your selected watch, and today's steps from your other devices."
         NSHealthUpdateUsageDescription: "WearBridge saves heart rate, steps, flights climbed, distance, sleep, workouts and available workout routes from your watch to Apple Health."
         UIBackgroundModes:
           - bluetooth-peripheral
@@ -88,6 +102,7 @@ targets:
       - WatchStatus/WatchStatusWidget.swift
       - AncsBridge/Model/WatchStatusAttributes.swift
       - AncsBridge/Model/BridgeIntents.swift
+      - AncsBridge/Localizable.xcstrings
     settings:
       base:
         INFOPLIST_FILE: WatchStatus/Info.plist

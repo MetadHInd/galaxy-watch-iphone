@@ -5,12 +5,12 @@ enum HistoryMetric: String, CaseIterable {
 
     var label: String {
         switch self {
-        case .steps: return "Steps"
-        case .flights: return "Flights climbed"
-        case .meters: return "Passive distance"
-        case .sleep: return "Measured sleep"
-        case .heartRate: return "Heart rate"
-        case .workouts: return "Workouts"
+        case .steps: return String(localized: "Steps")
+        case .flights: return String(localized: "Flights climbed")
+        case .meters: return String(localized: "Passive distance")
+        case .sleep: return String(localized: "Measured sleep")
+        case .heartRate: return String(localized: "Heart rate")
+        case .workouts: return String(localized: "Workouts")
         }
     }
 }
@@ -124,6 +124,8 @@ enum HistorySummary {
 enum HistoryRange: String, CaseIterable {
     case week = "7 days", month = "30 days", year = "12 months"
 
+    var name: String { String(localized: String.LocalizationValue(rawValue)) }
+
     func interval(ending now: Date, calendar: Calendar) -> DateInterval {
         let unit: Calendar.Component = self == .year ? .month : .day
         let current = calendar.dateInterval(of: unit, for: now)?.start ?? now
@@ -141,6 +143,7 @@ struct HistorySnapshot {
     let trends: [HistoryMetric: [HistoryBucket]]
     let latestHeartRate: HistorySample?
     let night: SleepNight?
+    var nightPulse: SleepNight.Pulse?
     let pulse: HeartLine?
     let workouts: [HistoryWorkout]
     let unavailable: Set<HistoryMetric>
@@ -165,9 +168,10 @@ struct HistorySnapshot {
                 today[metric] = last.value
             }
         }
+        let night = SleepNight(result.stages, nonce: nonce, now: now, calendar: calendar)
         return HistorySnapshot(range: range, interval: interval, today: today, trends: trends,
                                latestHeartRate: result.samples.first { $0.metric == .heartRate },
-                               night: SleepNight(result.stages, nonce: nonce, now: now, calendar: calendar),
+                               night: night, nightPulse: night?.pulse(result.pulse, nonce: nonce),
                                pulse: HeartLine(result.pulse, nonce: nonce, interval: DateInterval(
                                 start: now.addingTimeInterval(-HealthHistoryReader.heartRateLookback), end: now)),
                                workouts: result.workouts, unavailable: result.unavailable)

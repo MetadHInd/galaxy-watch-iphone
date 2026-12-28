@@ -1,5 +1,7 @@
 package com.wearos.ancsbridge.ancs
 
+import com.wearos.ancsbridge.R
+import com.wearos.ancsbridge.say
 import com.wearos.ancsbridge.ble.AncsConstants
 
 enum class AppHaptic {
@@ -84,7 +86,7 @@ object NotificationPolicy {
 
 /** Hides message bodies when the preview toggle is on. Sender/app name stay visible. */
 object NotificationPreview {
-    const val HIDDEN_BODY = "New message"
+    val HIDDEN_BODY: String get() = say(R.string.alert_hidden_body)
 
     fun body(hidePreview: Boolean, body: String): String =
         if (hidePreview && body.isNotEmpty()) HIDDEN_BODY else body

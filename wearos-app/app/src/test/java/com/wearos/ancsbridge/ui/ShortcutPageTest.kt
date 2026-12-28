@@ -6,6 +6,8 @@ import org.junit.Assert.assertEquals
 import org.junit.Test
 
 class ShortcutPageTest {
+    @get:org.junit.Rule internal val words = com.wearos.ancsbridge.RealWords()
+
 
     @Test fun `short link labels exclude device names and error details`() {
         val states = listOf(
@@ -21,6 +23,7 @@ class ShortcutPageTest {
     fun `exact known pages are kept`() {
         assertEquals("camera", shortcutPage("camera", legacyTools = false))
         assertEquals("find", shortcutPage("find", legacyTools = false))
+        assertEquals("chat", shortcutPage("chat", legacyTools = false))
         assertEquals("status", shortcutPage("status", legacyTools = false))
     }
 

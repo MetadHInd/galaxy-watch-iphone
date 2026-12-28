@@ -1,10 +1,9 @@
 package com.wearos.ancsbridge.ui
 
+import com.wearos.ancsbridge.R
+import com.wearos.ancsbridge.say
 import android.content.Context
 import androidx.activity.compose.BackHandler
-import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.VectorConverter
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
@@ -60,7 +59,8 @@ import com.wearos.ancsbridge.tools.WatchGuide
 import com.wearos.ancsbridge.tools.WatchGuide.Turn
 import com.wearos.ancsbridge.tools.WatchTools
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.launch
+import kotlin.math.abs
+import kotlin.math.ceil
 import kotlin.math.cos
 import kotlin.math.exp
 import kotlin.math.hypot
@@ -80,6 +80,16 @@ internal fun imageOf(turn: Turn): ImageVector = when (turn) {
 }
 
 private const val GLIDE_MS = 950
+
+/**
+ * How many times to draw the map until the next moment: each step moves it two pixels, too little to see it jump.
+ * Drawing at the full pace of the screen used up the battery in little more than an hour. Standing still draws nothing.
+ */
+internal fun glideSteps(pixels: Float, degrees: Float): Int {
+    // A turn moves the edge of the screen about four pixels for each degree
+    val far = maxOf(pixels, abs(degrees) * 4)
+    return if (far < 0.5f) 0 else ceil(far / 2).toInt().coerceIn(1, 12)
+}
 
 /** Degrees to turn the short way round. */
 internal fun shortestTurn(from: Float, to: Float): Float = ((to - from) % 360 + 540) % 360 - 180
@@ -130,7 +140,7 @@ fun GuideScreen(close: () -> Unit) {
     DisposableEffect(looking, WatchTools.helloId) { onDispose { if (looking) WatchTools.guideInView(false) } }
     // Once the finger rests: each change is a message
     LaunchedEffect(looking, WatchTools.helloId, seen.level, look.satellite, look.east, look.north) {
-        if (looking) { delay(250); WatchTools.guideInView(true, seen) }
+        if (looking) { delay(120); WatchTools.guideInView(true, seen) }
     }
     LaunchedEffect(look) { if (look.moved) { delay(20_000); look = look.centred() } }
     LaunchedEffect(guide == null) { if (guide == null) close() }
@@ -142,9 +152,9 @@ fun GuideScreen(close: () -> Unit) {
     var hint by remember { mutableStateOf(true) }
     LaunchedEffect(Unit) { delay(7_000); hint = false }
     val line = when {
-        quiet && !guide.arrived -> "Waiting for your iPhone…"
-        guide.rerouting -> "Finding another way…"
-        hint && !guide.near -> "Lower button: change view"
+        quiet && !guide.arrived -> say(R.string.route_waiting)
+        guide.rerouting -> say(R.string.route_rerouting)
+        hint && !guide.near -> say(R.string.route_button_hint)
         else -> guide.street
     }
     ScreenScaffold(timeText = {}) {
@@ -168,9 +178,9 @@ fun GuideScreen(close: () -> Unit) {
                     Text(guide.distance(guide.left), fontSize = 12.sp, lineHeight = 14.sp, color = Color.White)
                 }
                 Box(Modifier.padding(start = if (guide.arrived) 0.dp else 10.dp).height(36.dp).clip(CircleShape).background(Color(0xFFB42318))
-                    .clickable(onClickLabel = "end the route", role = Role.Button) { WatchTools.endGuide(); close() }.padding(horizontal = 12.dp),
+                    .clickable(onClickLabel = say(R.string.route_end_do), role = Role.Button) { WatchTools.endGuide(); close() }.padding(horizontal = 12.dp),
                     contentAlignment = Alignment.Center) {
-                    Text(if (guide.arrived) "Done" else "End", fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = Color.White)
+                    Text(if (guide.arrived) say(R.string.route_done) else say(R.string.route_end), fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = Color.White)
                 }
             }
         }
@@ -203,21 +213,29 @@ private fun BoxScope.Way(guide: WatchGuide, look: MapLook, chosen: Boolean, chan
     var held by remember { mutableStateOf<Pair<WatchGuide.Tile, ImageBitmap>?>(null) }
     val shown = if (named != null && streets != null) named to streets else held
     // Between two moments the map glides under the arrow, instead of jumping
-    val turned = remember { Animatable(guide.heading.toFloat()) }
-    val behind = remember { Animatable(Offset.Zero, Offset.VectorConverter) }
+    var turned by remember { mutableFloatStateOf(guide.heading.toFloat()) }
+    var behind by remember { mutableStateOf(Offset.Zero) }
     val last = remember { arrayOfNulls<WatchGuide>(1) }
+    val radius = remember { viewRadius(guide.fast) }
+    val width = LocalView.current.width
     LaunchedEffect(guide) {
-        val step = tween<Float>(GLIDE_MS, easing = LinearEasing)
-        launch { turned.animateTo(turned.value + shortestTurn(turned.value, guide.heading.toFloat()), step) }
         val moved = movement(last[0], guide)
         last[0] = guide
         // A square without its successor yet moves along with the way
         held = if (named != null && streets != null) shown
             else held?.let { (tile, image) -> moved?.let { tile.copy(east = tile.east - it.x.roundToInt(), north = tile.north - it.y.roundToInt()) to image } }
-        behind.snapTo(if (moved == null) Offset.Zero else behind.value + moved)
-        behind.animateTo(-nextPlace(guide), tween(GLIDE_MS, easing = LinearEasing))
+        val from = if (moved == null) Offset.Zero else behind + moved
+        behind = from
+        val way = -nextPlace(guide) - from
+        val before = turned
+        val spin = shortestTurn(before, guide.heading.toFloat())
+        val steps = glideSteps(way.getDistance() * width * 0.42f / radius * look.zoom, spin)
+        for (step in 1..steps) {
+            behind = from + way * (step.toFloat() / steps)
+            turned = before + spin * step / steps
+            delay(GLIDE_MS.toLong() / steps)
+        }
     }
-    val radius = remember { viewRadius(guide.fast) }
     val zoom by animateFloatAsState(look.zoom, tween(180), label = "zoom")
     val land = remember(shown?.second) { shown?.second?.let(::landColor) ?: LAND }
     val now by rememberUpdatedState(look)
@@ -237,13 +255,13 @@ private fun BoxScope.Way(guide: WatchGuide, look: MapLook, chosen: Boolean, chan
         .onRotaryScrollEvent { set(now.zoomed(exp(it.verticalScrollPixels / 400f))); true }
         .focusRequester(focus).focusable()) {
         val scale = size.width * 0.42f / radius * zoom
-        val angle = Math.toRadians(turned.value.toDouble())
-        val (east, north) = behind.value
+        val angle = Math.toRadians(turned.toDouble())
+        val (east, north) = behind
         fun spot(x: Float, y: Float) = at(x + east, y + north, scale, angle)
         shown?.let { (tile, image) ->
             val side = tile.span * scale
             val middle = spot(tile.east.toFloat(), tile.north.toFloat())
-            rotate(tile.heading - turned.value, middle) {
+            rotate(tile.heading - turned, middle) {
                 drawImage(image, dstOffset = IntOffset((middle.x - side / 2).toInt(), (middle.y - side / 2).toInt()), dstSize = IntSize(side.toInt(), side.toInt()), filterQuality = FilterQuality.Medium)
             }
         }
@@ -282,16 +300,16 @@ private fun BoxScope.Way(guide: WatchGuide, look: MapLook, chosen: Boolean, chan
     Box(Modifier.fillMaxSize().padding(start = 18.dp).pointerInput(Unit) {
         detectTransformGestures { _, drag, pinch, _ ->
             val scale = (size.width + 18.dp.toPx()) * 0.42f / radius * now.zoom
-            set((if (pinch != 1f) now.zoomed(pinch) else now).dragged(drag.x, drag.y, scale, turned.value))
+            set((if (pinch != 1f) now.zoomed(pinch) else now).dragged(drag.x, drag.y, scale, turned))
         }
     })
     MapButton(Icons.Rounded.Remove, "farther", Modifier.align(Alignment.CenterStart).padding(start = 3.dp)) { set(now.zoomed(1 / 1.7f)) }
     MapButton(Icons.Rounded.Add, "nearer", Modifier.align(Alignment.CenterEnd).padding(end = 3.dp)) { set(now.zoomed(1.7f)) }
     Row(Modifier.align(Alignment.BottomCenter).padding(bottom = 50.dp).fillMaxWidth().padding(horizontal = 20.dp), horizontalArrangement = Arrangement.SpaceBetween) {
-        MapButton(if (look.satellite) Icons.Rounded.Map else Icons.Rounded.SatelliteAlt, if (look.satellite) "show the map" else "show the satellite") {
+        MapButton(if (look.satellite) Icons.Rounded.Map else Icons.Rounded.SatelliteAlt, if (look.satellite) say(R.string.route_map_do) else say(R.string.route_satellite_do)) {
             set((if (touched) now else now.centred()).copy(satellite = !now.satellite))
         }
-        if (chosen) MapButton(Icons.Rounded.MyLocation, "back to me", tint = Color(0xFF8AB4F8)) { set(now.centred()) }
+        if (chosen) MapButton(Icons.Rounded.MyLocation, say(R.string.route_me_do), tint = Color(0xFF8AB4F8)) { set(now.centred()) }
     }
 }
 

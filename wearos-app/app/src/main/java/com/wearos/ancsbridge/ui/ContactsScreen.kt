@@ -1,5 +1,7 @@
 package com.wearos.ancsbridge.ui
 
+import com.wearos.ancsbridge.R
+import com.wearos.ancsbridge.say
 import android.app.RemoteInput
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -49,10 +51,9 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 // The iPhone's own colors for lists in dark mode
-private val Blue = Color(0xFF0A84FF)
-private val Green = Color(0xFF30D158)
-private val Gray = Color(0xFF98989F)
-private val Field = Color(0xFF1C1C1E)
+private val Blue = Ink.Blue
+private val Green = Ink.FillGreen
+private val Gray = Ink.Quiet
 private val Line = Color(0xFF38383A)
 
 /** Rows before the first letter: the title and the search. */
@@ -78,19 +79,20 @@ fun ContactsScreen() {
     val scope = rememberCoroutineScope()
 
     fun call(number: String) {
-        if (!phone.allowed()) { status = "Allow phone access to call."; return }
+        if (!phone.allowed()) { status = say(R.string.contacts_need_phone); return }
         if (connecting) return
         connecting = true
-        status = "Connecting…"
+        status = say(R.string.connecting)
         HandsFreeChannel.want(context)
         scope.launch {
             val ready = HandsFreeChannel.await(15_000, phone::linked)
+            var dialled = false
             status = when {
-                !ready -> "Your iPhone did not open the call channel. Keep it near and try again."
-                phone.dial(number) -> "Calling…"
-                else -> "The call could not start."
+                !ready -> say(R.string.contacts_no_channel)
+                phone.dial(number) -> { dialled = true; say(R.string.contacts_calling) }
+                else -> say(R.string.contacts_failed)
             }
-            if (status != "Calling…") HandsFreeChannel.release()
+            if (!dialled) HandsFreeChannel.release()
             connecting = false
         }
     }
@@ -103,7 +105,7 @@ fun ContactsScreen() {
     }
     fun search() {
         val intent = RemoteInputIntentHelper.createActionRemoteInputIntent()
-        RemoteInputIntentHelper.putRemoteInputsExtra(intent, listOf(RemoteInput.Builder(SEARCH).setLabel("Name").build()))
+        RemoteInputIntentHelper.putRemoteInputsExtra(intent, listOf(RemoteInput.Builder(SEARCH).setLabel(say(R.string.contacts_name)).build()))
         runCatching { typing.launch(intent) }
     }
 
@@ -127,7 +129,7 @@ fun ContactsScreen() {
             scope.launch { list.scrollToItem(index + HEAD) }
         }
         people.isEmpty() -> Box(Modifier.fillMaxSize().padding(horizontal = 24.dp), contentAlignment = Alignment.Center) {
-            Text("Turn on Share all contacts in WearBridge on your iPhone.", textAlign = TextAlign.Center)
+            Text(say(R.string.contacts_turn_on), textAlign = TextAlign.Center)
         }
         else -> Everyone(rows, query, list, ::search, { letters = true }) { chosen = it }
     }
@@ -140,21 +142,21 @@ private fun Everyone(rows: List<PeopleRow>, query: String, list: ScalingLazyList
         ScalingLazyColumn(state = list, modifier = Modifier.fillMaxSize().padding(horizontal = 14.dp),
             verticalArrangement = Arrangement.spacedBy(0.dp)) {
             item {
-                Text(if (query.isEmpty()) "Contacts" else "“$query”", fontSize = 20.sp, fontWeight = FontWeight.Bold, maxLines = 1,
+                Text(if (query.isEmpty()) say(R.string.contacts_title) else "“$query”", fontSize = 20.sp, fontWeight = FontWeight.Bold, maxLines = 1,
                     overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(bottom = 6.dp).semantics { heading() })
             }
             item {
                 Row(Modifier.fillMaxWidth().padding(bottom = 4.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Pill(Modifier.weight(1f), "search a name or number", search) {
+                    Pill(Modifier.weight(1f), say(R.string.contacts_search_do), search) {
                         Icon(Icons.Rounded.Search, contentDescription = null, tint = Gray, modifier = Modifier.size(18.dp))
-                        Text("Search", color = Gray, fontSize = 15.sp, modifier = Modifier.padding(start = 6.dp))
+                        Text(say(R.string.contacts_search), color = Gray, fontSize = 15.sp, modifier = Modifier.padding(start = 6.dp))
                     }
-                    Pill(Modifier.width(56.dp), "jump to a letter", letters) {
+                    Pill(Modifier.width(56.dp), say(R.string.contacts_letter_do), letters) {
                         Text("A–Z", color = Blue, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
                     }
                 }
             }
-            if (rows.isEmpty()) item { Text("No one with that name.", color = Gray, modifier = Modifier.padding(12.dp)) }
+            if (rows.isEmpty()) item { Text(say(R.string.contacts_none), color = Gray, modifier = Modifier.padding(12.dp)) }
             items(rows) { row ->
                 when (row) {
                     is PeopleRow.Letter -> Text(row.letter.toString(), color = Gray, fontSize = 14.sp, fontWeight = FontWeight.SemiBold,
@@ -171,7 +173,7 @@ private fun Everyone(rows: List<PeopleRow>, query: String, list: ScalingLazyList
         }
         Box(Modifier.fillMaxSize().padding(end = 10.dp), contentAlignment = Alignment.CenterEnd) {
             AnimatedVisibility(moving && letter != null && rows.size > 20, enter = fadeIn(), exit = fadeOut()) {
-                Box(Modifier.size(38.dp).clip(CircleShape).background(Blue).clickable(onClickLabel = "jump to a letter", onClick = letters),
+                Box(Modifier.size(48.dp).clip(CircleShape).background(Ink.FillBlue).clickable(onClickLabel = say(R.string.contacts_letter_do), onClick = letters),
                     contentAlignment = Alignment.Center) {
                     Text(letter?.toString().orEmpty(), color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold)
                 }
@@ -188,19 +190,19 @@ private fun letterAt(rows: List<PeopleRow>, index: Int): Char? = when (val row =
 
 @Composable
 private fun Pill(modifier: Modifier, purpose: String, run: () -> Unit, content: @Composable RowScope.() -> Unit) {
-    Row(modifier.height(40.dp).clip(CircleShape).background(Field).clickable(onClickLabel = purpose, role = Role.Button, onClick = run),
+    Row(modifier.tap(purpose, run = run).height(48.dp).card(Ink.FillGreen, 24.dp),
         horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically, content = content)
 }
 
 @Composable
 private fun PersonRow(person: Person, open: () -> Unit) {
     Column(Modifier.fillMaxWidth().clickable(role = Role.Button, onClick = open)) {
-        Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-            Avatar(person, 34.dp)
+        Row(Modifier.fillMaxWidth().heightIn(min = 54.dp).padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+            Avatar(person, 38.dp)
             Text(person.name, fontSize = 17.sp, lineHeight = 19.sp, maxLines = 2, overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.padding(start = 10.dp))
         }
-        Box(Modifier.fillMaxWidth().padding(start = 52.dp, end = 12.dp).height(0.5.dp).background(Line))
+        Box(Modifier.fillMaxWidth().padding(start = 56.dp, end = 12.dp).height(0.5.dp).background(Line))
     }
 }
 
@@ -238,8 +240,7 @@ private fun Card(person: Person, status: String?, call: (String) -> Unit) {
             }
             status?.let { item { Text(it, color = Gray, textAlign = TextAlign.Center, modifier = Modifier.padding(horizontal = 8.dp)) } }
             items(person.numbers) { number ->
-                Row(Modifier.fillMaxWidth().heightIn(min = 52.dp).clip(CircleShape).background(Field)
-                    .clickable(onClickLabel = "call", role = Role.Button) { call(number) }.padding(start = 16.dp, end = 8.dp),
+                Row(Modifier.fillMaxWidth().tap("call") { call(number) }.heightIn(min = 56.dp).card(Ink.FillGreen, 28.dp).padding(start = 16.dp, end = 8.dp),
                     verticalAlignment = Alignment.CenterVertically) {
                     Text(number, fontSize = 16.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
                     Box(Modifier.size(38.dp).clip(CircleShape).background(Green), contentAlignment = Alignment.Center) {
@@ -255,16 +256,15 @@ private fun Card(person: Person, status: String?, call: (String) -> Unit) {
 @Composable
 private fun Letters(rows: List<PeopleRow>, jump: (Int) -> Unit) {
     val lines = remember(rows) {
-        rows.withIndex().filter { it.value is PeopleRow.Letter }.map { (it.value as PeopleRow.Letter).letter to it.index }.chunked(4)
+        rows.withIndex().filter { it.value is PeopleRow.Letter }.map { (it.value as PeopleRow.Letter).letter to it.index }.chunked(3)
     }
     val state = rememberScalingLazyListState()
     ScreenScaffold(scrollState = state) {
         ScalingLazyColumn(state = state, modifier = Modifier.fillMaxSize()) {
             items(lines) { line ->
-                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     for ((letter, index) in line) {
-                        Box(Modifier.size(42.dp).clip(CircleShape).background(Field)
-                            .clickable(role = Role.Button) { jump(index) }, contentAlignment = Alignment.Center) {
+                        Box(Modifier.size(54.dp).tap { jump(index) }.background(Ink.Key, CircleShape), contentAlignment = Alignment.Center) {
                             Text(letter.toString(), color = Blue, fontSize = 19.sp, fontWeight = FontWeight.SemiBold)
                         }
                     }

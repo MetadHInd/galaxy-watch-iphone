@@ -37,3 +37,19 @@
 18. **A Bluetooth restart leaves a dead `BluetoothGatt` with no callback**: Toggle, stack crash or OTA reboot kills every GATT client without `onConnectionStateChange`, so state stayed `Connecting` and `reconnect()` skipped as "already connecting". Listen to `ACTION_STATE_CHANGED`: reset on TURNING_OFF/OFF, reconnect on ON (falling back to the bonded iPhone, since a service started with Bluetooth off never set a target).
 
 19. **ANCS attribute tuples split anywhere across GATT packets**: The parser must not start a tuple until ID + 2-byte length are buffered. JVM unit tests need `unitTests.isReturnDefaultValues = true`, or `android.util.Log` throws and every parser test fails before asserting (this hid the bug).
+
+20. **A slow search started as Bluetooth comes on can go deaf**: `connectGatt(autoConnect=true)` right after `STATE_ON` stayed in `Connecting` for minutes next to the iPhone (Watch 4), and that state blocks every later attempt. Wait 1.5 s, try directly, and renew searches that last too long (`SearchRenewal`).
+
+21. **Compile after the background dexopt job, not during it**: The job cleans up with the package list from its start, so it deletes the compiled code of an app installed meanwhile (`status=run-from-apk`). Check with `dumpsys package dexopt`.
+
+22. **"Connected" with dead tools**: After a quick reconnect iOS may never report `didUnsubscribe`, so the iPhone kept the old tools session and `ToolSession` silently refused every new HELLO: routes, weather and calendar waited forever while ANCS and health worked. A HELLO with a new ID from the connected watch now starts over, and the same ID only repeats STATE. The Find page shows "Waiting for iPhone" in that state.
+
+23. **A Galaxy Watch hides `ambient_tilt_to_wake` from apps**: Reading it throws `SecurityException` even with `WRITE_SECURE_SETTINGS`, while writing works; the emulator allows both, so its test passed while the watch did nothing. `WristWake` counts an unreadable value as on, and keeps its own note of having turned it off.
+
+24. **Satellite squares did not fit in the link**: At 440 pixels no JPEG quality got under `maxBytes`, so every one was dropped (0 bytes) and the watch showed no streets. `RouteStreets.fitting` now also lowers the size. Test with noise, not with flat colours.
+
+25. **Texts fixed at start stay in the old language**: An enum or a `val` built with `say(...)` keeps the language of the moment the class loaded, so the home buttons stayed in English on a Spanish watch. Keep the `R.string` id and read it each time (`get()`).
+
+26. **Two HOME presses open the app list**: On the watch face, HOME opens the launcher, so an emulator check that presses it "to be sure" swipes through apps instead of notifications. `watch_face()` in `run.py` looks before going on.
+
+27. **The text of a notification can come after its removal**: ANCS gives the attributes a moment after the event. A call that ended in under a second rang again by itself, because its name arrived when it was already gone and nothing would remove it. `Removals` remembers what left lately, and those are neither asked for nor shown.

@@ -1,5 +1,6 @@
 package com.wearos.ancsbridge.ui
 
+import com.wearos.ancsbridge.say
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
@@ -14,7 +15,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -25,8 +25,6 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.wear.compose.material3.Button
-import androidx.wear.compose.material3.ButtonDefaults
 import androidx.wear.compose.material3.Icon
 import androidx.wear.compose.material3.Text
 import androidx.lifecycle.lifecycleScope
@@ -70,7 +68,7 @@ class ActiveCallActivity : ComponentActivity() {
 
         val callerName = intent.getStringExtra(EXTRA_CALLER_NAME).orEmpty()
         val notificationUid = intent.getLongExtra(EXTRA_NOTIFICATION_UID, -1)
-        val endLabel = intent.getStringExtra(EXTRA_END_LABEL) ?: "End Call"
+        val endLabel = intent.getStringExtra(EXTRA_END_LABEL) ?: say(R.string.call_end)
 
         val onWatch = intent.getBooleanExtra(EXTRA_ON_WATCH, false)
         val phone = HandsFreePhone(applicationContext)
@@ -140,8 +138,8 @@ fun ActiveCallScreen(
         verticalArrangement = Arrangement.Center
     ) {
         Text(
-            text = callerName.ifBlank { "Call" },
-            fontSize = 18.sp,
+            text = callerName.ifBlank { say(R.string.home_call) },
+            fontSize = 22.sp,
             fontWeight = FontWeight.Bold,
             textAlign = TextAlign.Center,
             maxLines = 2,
@@ -151,20 +149,19 @@ fun ActiveCallScreen(
         Spacer(modifier = Modifier.height(2.dp))
 
         Text(
-            text = if (onWatch) "On watch" else "On iPhone",
-            fontSize = 13.sp,
-            color = Color(0xFF22C55E),
+            text = if (onWatch) say(R.string.call_on_watch) else say(R.string.call_on_phone),
+            fontSize = 15.sp,
+            color = Ink.Green,
             textAlign = TextAlign.Center
         )
 
         Spacer(modifier = Modifier.height(12.dp))
 
-        // 64dp hang-up target, centred for round faces.
-        Button(
+        // 72dp hang-up target, centred for round faces.
+        PaintButton(
             onClick = onEndCall,
-            modifier = Modifier.size(64.dp),
-            shape = CircleShape,
-            colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFEF4444))
+            modifier = Modifier.size(72.dp), motif = Motif.RIPPLES,
+            color = Ink.FillRed
         ) {
             Icon(
                 painter = painterResource(id = R.drawable.ic_call_decline),

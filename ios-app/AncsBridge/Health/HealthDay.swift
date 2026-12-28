@@ -49,6 +49,36 @@ struct SleepNight: Equatable {
     var end: Date { pieces[pieces.count - 1].end }
     var asleep: TimeInterval { Self.asleep(pieces) }
 
+    /// Times awake in the middle, measured or as a pause between two sleeps. Under a minute it is only the edge of two records.
+    var wakes: Int {
+        var count = 0, isAwake = false
+        for (index, piece) in pieces.enumerated() {
+            let gap = index > 0 ? piece.start.timeIntervalSince(pieces[index - 1].end) : 0
+            let awake = piece.stage == .awake && piece.duration >= 60
+            if gap >= 60 || awake { if !isAwake { count += 1 } }
+            isAwake = piece.stage == .awake && (isAwake || awake)
+        }
+        return count
+    }
+
+    /// Heart rate while asleep, from the watch's own measures.
+    struct Pulse: Equatable {
+        let low: Double
+        let average: Double
+    }
+
+    /// Nil with fewer than three measures: they would say little about a night.
+    func pulse(_ samples: [HistorySample], nonce: UInt32) -> Pulse? {
+        var seen = Set<String>()
+        let beats = samples.filter { sample in
+            sample.metric == .heartRate && sample.value.isFinite && sample.value > 0
+                && pieces.contains { $0.stage != .awake && $0.start <= sample.start && sample.start < $0.end }
+                && HistorySummary.matches(sample.syncID, nonce: nonce, metric: .heartRate) && seen.insert(sample.syncID).inserted
+        }.map(\.value)
+        guard beats.count >= 3, let low = beats.min() else { return nil }
+        return Pulse(low: low, average: beats.reduce(0, +) / Double(beats.count))
+    }
+
     func time(in stage: SleepStage) -> TimeInterval {
         pieces.filter { $0.stage == stage }.reduce(0) { $0 + $1.duration }
     }
@@ -226,14 +256,14 @@ enum DailyGoal {
 extension HistoryMetric {
     /// One line under a zero: why it is zero and what to do.
     func advice(unavailable: Bool) -> String {
-        if unavailable { return "Apple Health could not be read. Unlock the iPhone and tap Refresh." }
+        if unavailable { return String(localized: "Apple Health could not be read. Unlock the iPhone and tap Refresh.") }
         switch self {
-        case .steps: return "No steps yet today. Wear the watch and keep it near the iPhone."
-        case .flights: return "No floors yet today. Climb some stairs with the watch on."
-        case .meters: return "No distance yet today. Walk a little with the watch on."
-        case .sleep: return "No sleep measured last night. Wear the watch to bed."
-        case .heartRate: return "Nothing measured in the last 24 hours. Wear the watch snug on your wrist."
-        case .workouts: return "No workouts here yet. Start one on the watch and it will appear after it syncs."
+        case .steps: return String(localized: "No steps yet today. Wear the watch and keep it near the iPhone.")
+        case .flights: return String(localized: "No floors yet today. Climb some stairs with the watch on.")
+        case .meters: return String(localized: "No distance yet today. Walk a little with the watch on.")
+        case .sleep: return String(localized: "No sleep measured last night. Wear the watch to bed.")
+        case .heartRate: return String(localized: "Nothing measured in the last 24 hours. Wear the watch snug on your wrist.")
+        case .workouts: return String(localized: "No workouts here yet. Start one on the watch and it will appear after it syncs.")
         }
     }
 }

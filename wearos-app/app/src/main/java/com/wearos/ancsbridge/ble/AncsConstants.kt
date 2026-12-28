@@ -103,6 +103,7 @@ object AncsConstants {
 
     // Default max length for variable-length attributes
     const val DEFAULT_MAX_ATTRIBUTE_LENGTH = 255
+    const val MAX_MESSAGE_LENGTH = 1024
 
     // ANCS Error Codes (returned via ATT error response)
     const val ERROR_UNKNOWN_COMMAND = 0xA0

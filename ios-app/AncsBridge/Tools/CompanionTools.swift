@@ -55,6 +55,13 @@ final class CompanionTools: ObservableObject {
     private let contacts: ContactSource
     private let defaults: UserDefaults
     private static let shareAllKey = "tools.shareAllContacts"
+    private var voice = VoiceInbox()
+    /// Gives the recorded reply to the user and says whether they will see it.
+    var onVoice: (VoiceNote, @escaping (Bool) -> Void) -> Void = { QuickReplyLauncher.shared.deliver($0, seen: $1) }
+    private var sharing: WatchShare?
+    private var shareNumber: UInt8 = 0
+    private var shareDeadline: DispatchWorkItem?
+    private var headphonesAsked: Date?
     @Published private(set) var cameraReady = false
     @Published private(set) var captureActive = false
     @Published private(set) var ringing = false
@@ -66,6 +73,8 @@ final class CompanionTools: ObservableObject {
     private let store: ToolTrustStore
     private var session = ToolSession()
     private var helloID: UInt32?
+    /// Replaced in tests.
+    var hasHeadphones: () -> Bool = { PhoneHeadphones.connected }
     private var cameraSession = UUID()
     private var photoRequest: UInt32?
     private var lastCameraState: ToolFrame?
@@ -77,6 +86,10 @@ final class CompanionTools: ObservableObject {
     @Published private(set) var watchCharge: WatchCharge?
     /// Metres, from the watch's barometer and the forecast.
     @Published private(set) var watchAltitude: Double?
+    @Published private(set) var watchPressure: WatchPressure?
+    /// In memory only: a height says where one is.
+    private var height: AltitudeFix.Height?
+    private var altitudeFix: AltitudeFix?
     @Published private(set) var weather: WeatherNow?
     let forecast: WeatherCenter
     let navigator = Navigator()
@@ -121,15 +134,27 @@ final class CompanionTools: ObservableObject {
             self.send?(ToolFrame(op: ToolOp.countdown.rawValue, id: id, payload: [UInt8(seconds)]))
         }.store(in: &cancellables)
         navigator.changed = { [weak self] in self?.sendGuide($0) }
+        navigator.located = { [weak self] in self?.measured($0) }
+        self.forecast.located = { [weak self] in self?.measured($0) }
         self.forecast.$weather.sink { [weak self] weather in
             self?.weather = weather?.now
-            if let weather { self?.sendWeather(weather) }
+            guard let weather else { return }
+            self?.sendWeather(weather)
+            // Told before it is stored: the altitude reads the new one a moment later
+            DispatchQueue.main.async { self?.fixAltitude() }
         }.store(in: &cancellables)
         ring.$isRinging
             .sink { [weak self] active in self?.ringing = active }
             .store(in: &cancellables)
+        ring.stoppedHere = { [weak self] in
+            guard let self, self.connectedPeer != nil, self.sessionTrusted else { return }
+            self.send?(ToolFrame(op: ToolOp.stop.rawValue, id: self.nextPhoneID(), payload: []))
+        }
 
         let center = NotificationCenter.default
+        observers.append(center.addObserver(forName: UIApplication.didBecomeActiveNotification, object: nil, queue: .main) { [weak self] _ in
+            if self?.grants.ring == true { ToolRingController.askForAlarms() }
+        })
         observers.append(center.addObserver(forName: UIApplication.didEnterBackgroundNotification,
                                             object: nil, queue: .main) { [weak self] _ in
             self?.appDidEnterBackground()
@@ -149,7 +174,7 @@ final class CompanionTools: ObservableObject {
     var statusText: String {
         if pendingPeer != nil { return "Confirm the code on both devices" }
         guard connectedPeer != nil else {
-            return trustedPeer == nil ? "No trusted watch" : "Watch not connected"
+            return trustedPeer == nil ? String(localized: "No trusted watch") : String(localized: "Watch not connected")
         }
         guard sessionTrusted else { return "Watch not trusted" }
         if captureActive { return "Capture in progress" }
@@ -169,6 +194,12 @@ final class CompanionTools: ObservableObject {
 
     /// Handles HELLO, watch commands and watch RESULT frames from `peer`.
     func receive(_ frame: ToolFrame, peer: UUID) {
+        // After a quick reconnect iOS may not say that the old subscription ended: the same watch's hello is the proof.
+        if frame.op == ToolOp.hello.rawValue, frame.id > 0, connectedPeer == peer {
+            // It did not hear the answer
+            if frame.id == helloID { sendState(); return }
+            disconnect()
+        }
         guard isSelectedOrUnselected(peer), connectedPeer == nil || connectedPeer == peer,
               let op = ToolOp(rawValue: frame.op), session.accept(frame) else { return }
         switch op {
@@ -193,6 +224,10 @@ final class CompanionTools: ObservableObject {
             guard connectedPeer == peer else { return }
             let metres = Int16(bitPattern: UInt16(frame.payload[0]) | UInt16(frame.payload[1]) << 8)
             if (-500...9000).contains(metres) { watchAltitude = Double(metres) }
+        case .pressure:
+            guard connectedPeer == peer, let reading = WatchPressure(frame.payload, at: Date()) else { return }
+            watchPressure = reading
+            fixAltitude()
         case .guideEnd:
             guard connectedPeer == peer, sessionTrusted else { return }
             navigator.stop()
@@ -208,16 +243,32 @@ final class CompanionTools: ObservableObject {
         case .photoAsk:
             guard connectedPeer == peer else { return }
             answerPhoto(frame.payload)
+        case .headphones:
+            guard connectedPeer == peer, sessionTrusted, frame.payload.isEmpty else { return }
+            headphonesAsked = Date()
+            sendInfo(.headphones, [hasHeadphones() ? 1 : 0])
+        case .voiceStart:
+            guard connectedPeer == peer, frame.id == helloID else { return }
+            if !voice.start(frame.payload) { sendInfo(.voiceResult, [frame.payload[0], 2]) }
+        case .voiceData:
+            guard connectedPeer == peer, frame.id == helloID, let step = voice.add(frame.payload) else { return }
+            finishVoice(step, number: frame.payload[0])
+        case .shareNext:
+            guard connectedPeer == peer, frame.id == helloID, let asked = WatchShare.request(frame.payload) else { return }
+            continueShare(asked.number, from: asked.offset)
         case .infoAsk:
             guard connectedPeer == peer else { return }
             if frame.payload[0] == 1 { answerWeather() } else { answerAgenda() }
-        case .state, .contact, .clear, .cameraState, .countdown, .bookStart, .bookData, .route, .weather, .agenda, .photo, .guide, .mapTile:
+        case .state, .contact, .clear, .cameraState, .countdown, .bookStart, .bookData, .route, .weather, .agenda, .photo, .guide, .mapTile, .weatherMore, .voiceResult, .shareStart, .shareData:
             return // phone-to-watch only
         }
     }
 
     /// Clears transfers, alerts, capture and session state. Pending trust is dropped.
     func disconnect() {
+        voice.clear()
+        endShare(.failed)
+        headphonesAsked = nil
         resetSession()
         connectedPeer = nil
         helloID = nil
@@ -433,7 +484,7 @@ final class CompanionTools: ObservableObject {
             if !enabled { invalidateCamera() }
         case .ring:
             grants.ring = enabled
-            if !enabled { stopRinging() }
+            if enabled { ToolRingController.askForAlarms() } else { stopRinging() }
         case .contacts:
             grants.contacts = enabled
             if !enabled { clearContacts() }
@@ -480,6 +531,63 @@ final class CompanionTools: ObservableObject {
         if let guide { sendInfo(.guide, guide.payload(imperial: Locale.current.measurementSystem == .us)) } else { sendInfo(.guideEnd, []) }
     }
 
+    // MARK: - Audio both ways
+
+    private func finishVoice(_ step: VoiceInbox.Step, number: UInt8) {
+        switch step {
+        case .more: break
+        case .broken: sendInfo(.voiceResult, [number, 2])
+        case .done(let note):
+            let hello = helloID
+            onVoice(note) { [weak self] seen in
+                guard let self, self.helloID == hello else { return }
+                self.sendInfo(.voiceResult, [number, seen ? 0 : 1])
+            }
+        }
+    }
+
+    /// Sends an audio or a picture to the watch. False when there is no watch to take it.
+    func share(_ kind: WatchShare.Kind, _ data: Data) -> Bool {
+        guard connectedPeer != nil, helloID != nil else { return false }
+        shareNumber = shareNumber % 255 + 1
+        guard let new = WatchShare(number: shareNumber, kind: kind, data: data) else { return false }
+        sharing = new
+        sendInfo(.shareStart, new.start)
+        waitForShare()
+        return true
+    }
+
+    private func continueShare(_ number: UInt8, from offset: UInt32) {
+        guard let current = sharing, current.number == number else { return }
+        shareDeadline?.cancel()
+        guard offset != WatchShare.refused, Int(offset) <= current.data.count else { endShare(.failed); return }
+        if Int(offset) == current.data.count { endShare(.done); return }
+        WatchShareStatus.shared.step = .sending(Int(offset) * 100 / current.data.count)
+        current.pieces(from: Int(offset), linkLimit: linkLimit()).forEach { sendInfo(.shareData, $0) }
+        waitForShare()
+    }
+
+    /// The watch asks for more after each window. Silent this long, it is gone.
+    private func waitForShare() {
+        let work = DispatchWorkItem { [weak self] in self?.endShare(.failed) }
+        shareDeadline?.cancel()
+        shareDeadline = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + 30, execute: work)
+    }
+
+    private func endShare(_ step: WatchShareStatus.Step) {
+        guard sharing != nil else { return }
+        shareDeadline?.cancel()
+        sharing = nil
+        WatchShareStatus.shared.step = step
+    }
+
+    /// Headphones that come or go while the watch rings change where the call belongs.
+    func routeChanged() {
+        guard let headphonesAsked, Date().timeIntervalSince(headphonesAsked) < 60, connectedPeer != nil, sessionTrusted else { return }
+        sendInfo(.headphones, [hasHeadphones() ? 1 : 0])
+    }
+
     var canSendRoute: Bool { sessionTrusted && connectedPeer != nil }
 
     func sendRoute(mode: RouteMode, to point: CLLocationCoordinate2D) {
@@ -508,7 +616,30 @@ final class CompanionTools: ObservableObject {
     }
 
     private func sendWeather(_ weather: Weather) {
-        sendInfo(.weather, weather.payload(fahrenheit: Locale.current.measurementSystem == .us))
+        let isUS = Locale.current.measurementSystem == .us
+        sendInfo(.weather, weather.corrected(by: altitudeFix, place: forecast.place).payload(fahrenheit: isUS))
+        sendInfo(.weatherMore, weather.detailsPayload(miles: isUS))
+    }
+
+    // MARK: - The watch's barometer
+
+    /// The watch measures by itself now and then. This asks for a reading now.
+    func askPressure() { sendInfo(.pressure, []) }
+
+    private func measured(_ here: CLLocation) {
+        height = .init(metres: here.altitude, accuracy: here.verticalAccuracy, speed: here.speed, at: here.timestamp)
+        // On a trip there is one each second: only the one next to a reading of the watch says something
+        if let watchPressure, altitudeFix?.at != watchPressure.at, abs(here.timestamp.timeIntervalSince(watchPressure.at)) <= 90 { fixAltitude() }
+    }
+
+    private func fixAltitude() {
+        guard let watchPressure, let weather = forecast.weather, let place = forecast.place else { return }
+        if let height, let fix = AltitudeFix(height, watchPressure, weather, place: place) {
+            let isNews = altitudeFix.map { $0.place != place || abs($0.ratio - fix.ratio) > 0.0002 } ?? true
+            altitudeFix = fix
+            if isNews { sendWeather(weather) }
+        }
+        if let metres = weather.corrected(by: altitudeFix, place: place).altitude(watchPressure.hectopascals), metres != watchAltitude { watchAltitude = metres }
     }
 
     /// The calendar is private: it needs the confirmed code and its own switch.
@@ -765,12 +896,13 @@ final class CompanionTools: ObservableObject {
         clearTransfer()
         resetBook()
         invalidateCamera()
-        ring.stop()
+        // An iPhone being looked for goes on ringing when the watch walks out of reach
         stopFindWatch(sendStop: false)
         selectedContacts = []
         watchTemperature = nil
         watchCharge = nil
         watchAltitude = nil
+        watchPressure = nil
         sessionTrusted = false
     }
 

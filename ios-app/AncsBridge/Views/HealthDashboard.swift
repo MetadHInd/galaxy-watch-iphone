@@ -12,19 +12,19 @@ struct HealthDashboard: View {
     var body: some View {
         NavigationStack {
             ScrollView {
-                LazyVStack(alignment: .leading, spacing: 16) {
+                LazyVStack(alignment: .leading, spacing: 20) {
                     HealthAccessCard(health: health)
                     if let watch = directory.selected, let nonce = watch.nonce {
                         InstallationHistory(directory: directory, watch: watch, nonce: nonce, health: health,
                                             selected: selected, refresh: $historyRefresh)
                     } else {
-                        ContentUnavailableView("Waiting for a watch", systemImage: "applewatch",
-                            description: Text("Choose your watch on Home and connect it once. Its steps, heart rate and sleep will appear here."))
+                        PageEmblem(title: "Waiting for a watch", detail: "Choose your watch on Home and connect it once. Its steps, heart rate and sleep will appear here.", image: "applewatch", hue: .rose)
+                            .padding(.vertical, 24)
                     }
                     HealthSyncCard(health: health)
                     VStack(alignment: .leading, spacing: 8) {
                         Text("About these figures").font(.subheadline.bold()).accessibilityAddTraits(.isHeader)
-                        Text("They are the records WearBridge saved in Apple Health for this watch installation. Gaps can happen after a restart or while records wait.")
+                        Text("Except “All your steps”, they are the records WearBridge saved in Apple Health for this watch installation. Gaps can happen after a restart or while records wait.")
                         Text("Distance does not include workouts. The sleep bars count each day from midnight to midnight, so they can differ from last night.")
                         Text("You can change what WearBridge may save in the Health app: your picture, Apps, WearBridge.")
                     }
@@ -75,6 +75,7 @@ private struct InstallationHistory: View {
             header
             if let data = snapshot {
                 TodayCard(directory: directory, watch: watch, data: data)
+                StepSourcesCard(updated: data.interval.end)
                 HeartCard(data: data)
                 SleepCard(data: data)
             } else if failed {
@@ -92,14 +93,14 @@ private struct InstallationHistory: View {
                 VStack(alignment: .leading, spacing: 14) {
                     Text(range.title).font(.title2.bold()).accessibilityAddTraits(.isHeader)
                     Picker("Date range", selection: $range) {
-                        ForEach(HistoryRange.allCases, id: \.self) { Text($0.rawValue).tag($0) }
+                        ForEach(HistoryRange.allCases, id: \.self) { Text($0.name).tag($0) }
                     }
                     .pickerStyle(.segmented)
                     if let data = snapshot, data.range == range {
                         TrendCard(data: data, goals: watch.goals ?? [:], metric: $metric, selectedDate: $selectedDate)
                     } else {
                         ProgressView().frame(maxWidth: .infinity, minHeight: 240)
-                            .accessibilityLabel("Reading \(range.rawValue)")
+                            .accessibilityLabel("Reading \(range.name)")
                     }
                 }
                 if let data = snapshot, data.range == range {
@@ -148,8 +149,8 @@ private struct InstallationHistory: View {
     private var header: some View {
         HStack(spacing: 12) {
             VStack(alignment: .leading, spacing: 2) {
-                Text("Today").font(.title2.bold()).accessibilityAddTraits(.isHeader)
-                Text(snapshot.map { "\(watch.title), updated \($0.interval.end.formatted(date: .omitted, time: .shortened))" } ?? watch.title)
+                SectionTitle("Today")
+                Text(snapshot.map { String(localized: "\(watch.title), updated \($0.interval.end.formatted(date: .omitted, time: .shortened))") } ?? watch.title)
                     .font(.footnote).foregroundStyle(Color.quiet)
             }
             Spacer()
@@ -170,9 +171,9 @@ private struct InstallationHistory: View {
 private extension HistoryRange {
     var title: String {
         switch self {
-        case .week: "Your week"
-        case .month: "Your month"
-        case .year: "Your year"
+        case .week: String(localized: "Your week")
+        case .month: String(localized: "Your month")
+        case .year: String(localized: "Your year")
         }
     }
 }
@@ -180,7 +181,7 @@ private extension HistoryRange {
 // MARK: - Bars
 
 /// One figure over time: soft bars, the goal as a line, today in full color.
-private struct TrendCard: View {
+struct TrendCard: View {
     let data: HistorySnapshot
     let goals: [String: Int]
     @Binding var metric: HistoryMetric
@@ -204,18 +205,18 @@ private struct TrendCard: View {
             choices
             if summary.measured == 0 {
                 let unreadable = data.unavailable.contains(metric)
-                Text(unreadable ? "Locked" : metric.format(0)).font(.system(.largeTitle, design: .rounded).bold())
+                Text(unreadable ? String(localized: "Locked") : metric.format(0)).font(.system(.largeTitle, design: .rounded).bold())
                 Text(unreadable ? metric.advice(unavailable: true)
-                     : "Nothing measured in these \(data.range.rawValue). Wear the watch and keep it near the iPhone.")
+                     : String(localized: "Nothing measured in these \(data.range.name). Wear the watch and keep it near the iPhone."))
                     .font(.subheadline).foregroundStyle(Color.quiet)
             } else {
                 if let index { reading(index) }
                 chart
                 facts(summary)
-                DisclosureGroup("Show every \(monthly ? "month" : "day")") {
+                DisclosureGroup(monthly ? "Show every month" : "Show every day") {
                     ForEach(buckets.reversed()) { bucket in
                         LabeledContent(period(bucket.date), value: metric.format(bucket.value ?? 0)
-                            + (bucket.value == nil ? ", not measured" : ""))
+                            + (bucket.value == nil ? String(localized: ", not measured") : ""))
                             .font(.subheadline).padding(.vertical, 2)
                     }
                 }
@@ -249,22 +250,22 @@ private struct TrendCard: View {
     private func reading(_ index: Int) -> some View {
         let bucket = buckets[index]
         return HStack {
-            arrow("chevron.left", "Previous", to: index - 1)
+            arrow("chevron.left", monthly ? "Previous month" : "Previous day", to: index - 1)
             VStack(spacing: 2) {
                 Text(metric.written(bucket.value ?? 0))
                     .font(.system(.title, design: .rounded).bold().monospacedDigit())
                     .minimumScaleFactor(0.6)
-                Text(period(bucket.date) + (bucket.value == nil ? ", nothing measured" : ""))
+                Text(period(bucket.date) + (bucket.value == nil ? String(localized: ", nothing measured") : ""))
                     .font(.subheadline).foregroundStyle(Color.quiet)
             }
             .multilineTextAlignment(.center)
             .frame(maxWidth: .infinity)
             .accessibilityElement(children: .combine)
-            arrow("chevron.right", "Next", to: index + 1)
+            arrow("chevron.right", monthly ? "Next month" : "Next day", to: index + 1)
         }
     }
 
-    private func arrow(_ image: String, _ name: String, to index: Int) -> some View {
+    private func arrow(_ image: String, _ name: LocalizedStringKey, to index: Int) -> some View {
         Button { selectedDate = buckets[index].date } label: {
             Image(systemName: image).font(.headline).foregroundStyle(metric.hue.accent).frame(width: 44, height: 44)
                 .contentShape(Rectangle())
@@ -272,7 +273,7 @@ private struct TrendCard: View {
         .buttonStyle(.plain)
         .disabled(!buckets.indices.contains(index))
         .opacity(buckets.indices.contains(index) ? 1 : 0.3)
-        .accessibilityLabel("\(name) \(monthly ? "month" : "day")")
+        .accessibilityLabel(name)
     }
 
     private var chart: some View {
@@ -319,26 +320,28 @@ private struct TrendCard: View {
         }
         .frame(height: 180)
         .accessibilityElement(children: .contain)
-        .accessibilityLabel("\(metric.short) by \(monthly ? "month" : "day")")
+        .accessibilityLabel(monthly ? "\(metric.short) by month" : "\(metric.short) by day" as LocalizedStringKey)
     }
 
     private func facts(_ summary: TrendSummary) -> some View {
-        let one = monthly ? "month" : "day"
-        return VStack(alignment: .leading, spacing: 4) {
+        VStack(alignment: .leading, spacing: 4) {
             if let average = summary.average {
-                Text("\(metric.written(average.rounded(for: metric))) on an average \(one)").font(.subheadline.bold())
+                let figure = metric.written(average.rounded(for: metric))
+                Text(monthly ? "\(figure) on an average month" : "\(figure) on an average day" as LocalizedStringKey).font(.subheadline.bold())
             }
             if goal != nil {
                 Label("Goal reached on \(summary.reached) of \(summary.periods) days", systemImage: "target").font(.subheadline)
             }
-            Text("\(metric.written(summary.total)) in total. Measured on \(summary.measured) of \(summary.periods) \(one)s, and this \(one) is not over. The average leaves out this \(one) and those without data.")
+            Text(monthly
+                 ? "\(metric.written(summary.total)) in total. Measured on \(summary.measured) of \(summary.periods) months, and this month is not over. The average leaves out this month and those without data."
+                 : "\(metric.written(summary.total)) in total. Measured on \(summary.measured) of \(summary.periods) days, and this day is not over. The average leaves out this day and those without data." as LocalizedStringKey)
                 .font(.footnote).foregroundStyle(Color.quiet)
         }
     }
 
     private func period(_ date: Date) -> String {
         if monthly { return date.formatted(.dateTime.month(.wide).year()) }
-        if Calendar.current.isDateInToday(date) { return "Today" }
+        if Calendar.current.isDateInToday(date) { return String(localized: "Today") }
         return date.formatted(.dateTime.weekday(.wide).month(.abbreviated).day())
     }
 }
@@ -350,7 +353,7 @@ private extension Double {
 
 // MARK: - Workouts
 
-private struct WorkoutsSection: View {
+struct WorkoutsSection: View {
     let data: HistorySnapshot
     let watch: WatchDirectory.Watch
     let nonce: UInt32
@@ -360,15 +363,22 @@ private struct WorkoutsSection: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             VStack(alignment: .leading, spacing: 2) {
-                Text("Workouts").font(.title2.bold()).accessibilityAddTraits(.isHeader)
-                Text("\(data.workouts.count) in \(data.range.rawValue)").font(.footnote).foregroundStyle(Color.quiet)
+                SectionTitle("Workouts", hue: .teal)
+                Text("\(data.workouts.count) in \(data.range.name)").font(.footnote).foregroundStyle(Color.quiet)
             }
             if data.workouts.isEmpty {
                 Label {
                     Text(HistoryMetric.workouts.advice(unavailable: data.unavailable.contains(.workouts)))
                         .font(.subheadline).foregroundStyle(Color.quiet)
                 } icon: { Image(systemName: "figure.run").foregroundStyle(Hue.teal.accent) }
+                .padding(.trailing, 84)
+                .frame(minHeight: 76)
                 .homeCard()
+                .overlay(alignment: .trailing) {
+                    // A hill to climb, for when there is nothing yet
+                    SceneView(motif: .trail, hue: .teal).frame(width: 120, height: 112)
+                        .clipShape(UnevenRoundedRectangle(bottomTrailingRadius: CardShape.radius, topTrailingRadius: CardShape.radius, style: .continuous))
+                }
             }
             ForEach(data.workouts.prefix(Self.shown)) { card($0) }
             if data.workouts.count > Self.shown {
@@ -429,7 +439,7 @@ private struct WorkoutCard: View {
                         .frame(width: 44, height: 44).background(Hue.teal.fill, in: Circle())
                         .accessibilityHidden(true)
                     VStack(alignment: .leading, spacing: 2) {
-                        Text(workout.title).font(.headline)
+                        Text(LocalizedStringKey(workout.title)).font(.headline)
                         Text([workout.length, workout.distance, workout.energy].compactMap { $0 }.joined(separator: " · "))
                             .font(.subheadline.monospacedDigit())
                         Text(workout.start.formatted(date: .abbreviated, time: .shortened)).font(.footnote).foregroundStyle(Color.quiet)
@@ -440,9 +450,9 @@ private struct WorkoutCard: View {
                 }
                 .padding()
             }
-            .background(Color.card)
-            .clipShape(RoundedRectangle(cornerRadius: 16))
-            .contentShape(RoundedRectangle(cornerRadius: 16))
+            .clipShape(RoundedRectangle(cornerRadius: CardShape.radius, style: .continuous))
+            .cardSurface()
+            .contentShape(RoundedRectangle(cornerRadius: CardShape.radius, style: .continuous))
         }
         .buttonStyle(.plain)
     }
@@ -459,7 +469,7 @@ private struct WorkoutDetail: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
                 RoutePreview(workout: workout, nonce: nonce, height: 220)
-                    .clipShape(RoundedRectangle(cornerRadius: 16))
+                    .clipShape(RoundedRectangle(cornerRadius: CardShape.radius, style: .continuous))
                 NavigationLink {
                     WorkoutRouteView(workout: workout, nonce: nonce, directory: directory)
                 } label: { Label("View saved route", systemImage: "map").frame(maxWidth: .infinity) }
@@ -481,10 +491,10 @@ private struct WorkoutDetail: View {
             .padding()
         }
         .background(Color.page)
-        .navigationTitle(workout.title)
+        .navigationTitle(LocalizedStringKey(workout.title))
     }
 
-    private func tile(_ name: String, _ value: String?, zero: String = "0", _ image: String, _ hue: Hue) -> some View {
+    private func tile(_ name: LocalizedStringKey, _ value: String?, zero: String = "0", _ image: String, _ hue: Hue) -> some View {
         VStack(alignment: .leading, spacing: 4) {
             Label(name, systemImage: image).font(.subheadline)
             Text(value ?? zero).font(.system(.title2, design: .rounded).bold().monospacedDigit())
@@ -493,7 +503,7 @@ private struct WorkoutDetail: View {
         .foregroundStyle(Color.onTint)
         .frame(maxWidth: .infinity, minHeight: 72, alignment: .topLeading)
         .padding()
-        .background(hue.fill, in: RoundedRectangle(cornerRadius: 16))
+        .background(hue.fill, in: RoundedRectangle(cornerRadius: CardShape.radius, style: .continuous))
         .accessibilityElement(children: .combine)
     }
 }

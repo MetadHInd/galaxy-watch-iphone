@@ -56,7 +56,7 @@ struct WorkoutRouteView: View {
         .onDisappear { state = .loading }
     }
 
-    private func unavailable(_ title: String, _ message: String) -> some View {
+    private func unavailable(_ title: LocalizedStringKey, _ message: LocalizedStringKey) -> some View {
         ContentUnavailableView {
             Label(title, systemImage: "map")
         } description: { Text(message) } actions: {
@@ -149,7 +149,7 @@ private struct RouteMap: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
-                Text(workout.title).font(.title2.bold())
+                Text(LocalizedStringKey(workout.title)).font(.title2.bold())
                 Text(workout.start.formatted()).foregroundStyle(Color.quiet)
                 map
                 HStack {

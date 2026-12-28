@@ -11,6 +11,7 @@ struct TriggersView: View {
 
     var body: some View {
         PageList {
+            BannerSection(function: .watchApps)
             Section {
                 if viewModel.peripheralManager.settingsStore.selectedInstallNonce == nil {
                     Text("Connect your watch to set up triggers for this installation.")

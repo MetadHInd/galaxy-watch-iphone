@@ -23,6 +23,7 @@ final class QuickReplyLauncher: NSObject, UNUserNotificationCenterDelegate {
     /// Installs the notification delegate. Called at launch, before any tap is delivered.
     func activate() {
         UNUserNotificationCenter.current().delegate = self
+        VoiceOutbox.shared.removeOld()
     }
 
     /// Asks for notification permission once (iOS remembers the answer). Call from the foreground.
@@ -52,6 +53,20 @@ final class QuickReplyLauncher: NSObject, UNUserNotificationCenterDelegate {
         return reply.url(numbers: PhoneContacts.numbers(named: reply.sender), region: Locale.current.region?.identifier)
     }
 
+    /// Tells whether a reply would be seen. Answers on the main thread.
+    func reaches(_ answer: @escaping (Bool) -> Void) {
+        UNUserNotificationCenter.current().getNotificationSettings { settings in
+            let allowed = [.authorized, .provisional, .ephemeral].contains(settings.authorizationStatus)
+            let banner = settings.alertSetting == .enabled
+            let list = settings.notificationCenterSetting == .enabled
+            let lockScreen = settings.lockScreenSetting == .enabled
+            DispatchQueue.main.async {
+                answer(QuickReplyReach.reaches(appActive: UIApplication.shared.applicationState == .active,
+                                               allowed: allowed, banner: banner, list: list, lockScreen: lockScreen))
+            }
+        }
+    }
+
     /// Runs the shortcut now when the app is in the foreground, otherwise posts a notification
     /// that runs it when tapped. Main thread.
     func deliver(_ payload: String) {
@@ -66,6 +81,23 @@ final class QuickReplyLauncher: NSObject, UNUserNotificationCenterDelegate {
         open(url)
     }
 
+    private static let voicePrefix = "wearbridge.voice."
+
+    /// A reply recorded on the watch: the share sheet now, or after a tap on its alert. No app may send it by itself.
+    func deliver(_ note: VoiceNote, seen: @escaping (Bool) -> Void) {
+        reaches { [weak self] reached in
+            guard reached, let self, let ready = VoiceOutbox.shared.store(note.audio) else { seen(false); return }
+            seen(true)
+            guard UIApplication.shared.applicationState != .active else { VoiceOutbox.shared.open = ready; return }
+            let content = UNMutableNotificationContent()
+            content.title = String(localized: "Voice reply from your watch")
+            content.body = String(localized: "Tap to choose the chat and send it.")
+            content.sound = .default
+            let request = UNNotificationRequest(identifier: Self.voicePrefix + ready.id, content: content, trigger: nil)
+            UNUserNotificationCenter.current().add(request)
+        }
+    }
+
     private func open(_ url: URL) {
         UIApplication.shared.open(url) { [logger] success in
             if success {
@@ -78,8 +110,8 @@ final class QuickReplyLauncher: NSObject, UNUserNotificationCenterDelegate {
 
     static func notificationContent() -> UNMutableNotificationContent {
         let content = UNMutableNotificationContent()
-        content.title = "Quick reply from your watch"
-        content.body = "Tap to send."
+        content.title = String(localized: "Quick reply from your watch")
+        content.body = String(localized: "Tap to send.")
         content.sound = .default
         return content
     }
@@ -108,6 +140,10 @@ final class QuickReplyLauncher: NSObject, UNUserNotificationCenterDelegate {
         defer { completionHandler() }
         guard response.actionIdentifier == UNNotificationDefaultActionIdentifier else { return }
         let id = response.notification.request.identifier
+        if id.hasPrefix(Self.voicePrefix) {
+            DispatchQueue.main.async { VoiceOutbox.shared.open = VoiceOutbox.shared.find(String(id.dropFirst(Self.voicePrefix.count))) }
+            return
+        }
         DispatchQueue.main.async {
             guard let payload = self.pending.take(id), let url = Self.url(for: payload) else {
                 self.logger.info("Quick reply no longer available; shortcut not opened")

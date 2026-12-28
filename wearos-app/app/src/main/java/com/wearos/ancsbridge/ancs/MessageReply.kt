@@ -19,6 +19,10 @@ internal object MessageReply {
         "net.whatsapp.WhatsAppSMB" to "wb"
     )
 
+    /** The short name of the app for the iPhone, and the sender as it goes there. */
+    fun code(appIdentifier: String): String? = APPS[appIdentifier]
+    fun recipient(sender: String): String = fit(clean(sender), MAX_SENDER_BYTES)
+
     fun supports(appIdentifier: String): Boolean = appIdentifier in APPS
 
     /** Null when the app is not supported or the text is empty. A text that does not fit is cut. */

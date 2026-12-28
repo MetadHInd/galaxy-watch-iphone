@@ -1,5 +1,7 @@
 package com.wearos.ancsbridge.ble
 
+import com.wearos.ancsbridge.R
+import com.wearos.ancsbridge.say
 import android.annotation.SuppressLint
 import android.bluetooth.BluetoothDevice
 import android.bluetooth.BluetoothGattServer
@@ -47,7 +49,7 @@ class AncsAdvertiser(private val context: Context) {
     fun advertise(background: Boolean = false): Flow<BluetoothDevice> = callbackFlow {
         val advertiser = bluetoothManager.adapter?.bluetoothLeAdvertiser
         if (advertiser == null) {
-            close(IllegalStateException("Bluetooth is not enabled"))
+            close(IllegalStateException(say(R.string.error_bluetooth_disabled)))
             return@callbackFlow
         }
 

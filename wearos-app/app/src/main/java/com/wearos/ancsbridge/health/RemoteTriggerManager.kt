@@ -1,5 +1,6 @@
 package com.wearos.ancsbridge.health
 
+import com.wearos.ancsbridge.say
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
@@ -165,7 +166,7 @@ class RemoteTriggerManager(
             context, trigger.index, intent,
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
-        val title = if (trigger.kind == HealthTlv.TRIGGER_KIND_PACKAGE) "Open app" else "Open link"
+        val title = if (trigger.kind == HealthTlv.TRIGGER_KIND_PACKAGE) say(R.string.trigger_app) else say(R.string.trigger_link)
         val notification = NotificationCompat.Builder(context, AncsApplication.CHANNEL_MESSAGES)
             .setSmallIcon(R.drawable.ic_notification_default)
             .setContentTitle(title)

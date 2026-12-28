@@ -1,5 +1,7 @@
 package com.wearos.ancsbridge.ancs
 
+import com.wearos.ancsbridge.R
+import com.wearos.ancsbridge.say
 import androidx.wear.compose.material3.SwitchButton
 import androidx.wear.compose.material3.TimePicker
 import androidx.wear.compose.material3.RadioButton
@@ -7,7 +9,6 @@ import com.wearos.ancsbridge.ui.LocalActionRow
 import java.time.LocalTime
 
 import androidx.activity.compose.BackHandler
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -28,7 +29,12 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.dp
-import androidx.wear.compose.material3.Button
+import com.wearos.ancsbridge.ui.PaintButton as Button
+import com.wearos.ancsbridge.ui.Heading
+import com.wearos.ancsbridge.ui.Hint
+import com.wearos.ancsbridge.ui.Ink
+import com.wearos.ancsbridge.ui.Title
+import com.wearos.ancsbridge.ui.card
 import androidx.wear.compose.foundation.lazy.ScalingLazyColumn
 import androidx.wear.compose.foundation.lazy.ScalingLazyListScope
 import androidx.wear.compose.material3.Text
@@ -88,7 +94,7 @@ fun NotificationSettingsScreen(onBack: () -> Unit) {
     }
 
     key(page) {
-        ScalingLazyColumn(modifier = Modifier.fillMaxWidth()) {
+        ScalingLazyColumn(modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp)) {
             when (val current = page) {
                 SettingsPage.Main -> mainPage(state, onOpen = { page = it }, goBack = goBack)
                 SettingsPage.Apps -> appsPage(state, onOpen = { page = it }, goBack = goBack)
@@ -110,33 +116,39 @@ private fun ScalingLazyListScope.mainPage(
     onOpen: (SettingsPage) -> Unit,
     goBack: () -> Unit
 ) {
-    item { Text("Notifications", modifier = Modifier.padding(8.dp)) }
+    item { Title(say(R.string.alerts_title), Ink.Orange) }
     item {
-        Button(onClick = { onOpen(SettingsPage.Apps) }, modifier = Modifier.fillMaxWidth()) {
-            Text("Apps and alerts")
+        Button(onClick = { onOpen(SettingsPage.Apps) }, modifier = Modifier.fillMaxWidth(), color = Ink.FillBlue) {
+            Text(say(R.string.alerts_apps))
         }
     }
     item {
         Button(onClick = { onOpen(SettingsPage.History) }, modifier = Modifier.fillMaxWidth()) {
-            Text("History")
+            Text(say(R.string.alerts_history))
         }
     }
     item {
-        SwitchButton(state.historyEnabled, { NotificationSettingsStore.setHistoryEnabled(it) }) { Text("Session history") }
+        SwitchButton(state.historyEnabled, { NotificationSettingsStore.setHistoryEnabled(it) }, Modifier.fillMaxWidth()) { Text(say(R.string.alerts_session)) }
     }
     item {
-        SwitchButton(state.hidePreview, { NotificationSettingsStore.setHidePreview(it) }) { Text("Hide preview") }
+        SwitchButton(state.hidePreview, { NotificationSettingsStore.setHidePreview(it) }, Modifier.fillMaxWidth()) { Text(say(R.string.alerts_hide)) }
     }
     item {
-        SwitchButton(state.grouped, { NotificationSettingsStore.setGrouped(it) }) { Text("Group by app") }
+        SwitchButton(state.grouped, { NotificationSettingsStore.setGrouped(it) }, Modifier.fillMaxWidth()) { Text(say(R.string.alerts_group)) }
+    }
+    item {
+        SwitchButton(state.calmChats, { NotificationSettingsStore.setCalmChats(it) }, Modifier.fillMaxWidth()) { Text(say(R.string.alerts_calm)) }
+    }
+    item {
+        SwitchButton(state.phoneLeft, { NotificationSettingsStore.setPhoneLeft(it) }, Modifier.fillMaxWidth()) { Text(say(R.string.alerts_left)) }
     }
     item {
         Button(onClick = { onOpen(SettingsPage.Quiet) }, modifier = Modifier.fillMaxWidth()) {
             val q = state.quietHours
-            Text("Quiet hours: ${onOff(q.enabled && q.startMinute != q.endMinute)}")
+            Text(say(R.string.alerts_quiet_value, onOff(q.enabled && q.startMinute != q.endMinute)))
         }
     }
-    item { Button(onClick = goBack) { Text("Back") } }
+    item { Button(onClick = goBack) { Text(say(R.string.back)) } }
 }
 
 private fun ScalingLazyListScope.appsPage(
@@ -144,25 +156,25 @@ private fun ScalingLazyListScope.appsPage(
     onOpen: (SettingsPage) -> Unit,
     goBack: () -> Unit
 ) {
-    item { Text("Tap an app to change alerts. Calls still come through.") }
-    if (state.knownApps.isEmpty()) item { Text("Apps appear here after their first alert.") }
+    item { Hint(say(R.string.alerts_apps_hint)) }
+    if (state.knownApps.isEmpty()) item { Hint(say(R.string.alerts_apps_none)) }
     val sorted = state.knownApps.entries
         .sortedWith(compareBy({ it.key !in state.favorites }, { it.value.lowercase() }))
     if (state.grouped) {
         val favs = sorted.filter { it.key in state.favorites }
         val others = sorted.filter { it.key !in state.favorites }
         if (favs.isNotEmpty()) {
-            item { Text("Favorites", modifier = Modifier.padding(horizontal = 8.dp)) }
+            item { Heading(say(R.string.alerts_favorites)) }
             appRows(favs, state, onOpen)
         }
         if (others.isNotEmpty()) {
-            item { Text("Other apps", modifier = Modifier.padding(horizontal = 8.dp)) }
+            item { Heading(say(R.string.alerts_other_apps)) }
             appRows(others, state, onOpen)
         }
     } else {
         appRows(sorted, state, onOpen)
     }
-    item { Button(onClick = goBack) { Text("Back") } }
+    item { Button(onClick = goBack) { Text(say(R.string.back)) } }
 }
 
 private fun ScalingLazyListScope.appRows(
@@ -196,21 +208,21 @@ private fun ScalingLazyListScope.appPage(
     val isFavorite = appId in state.favorites
     val haptic = state.haptics[appId] ?: AppHaptic.DEFAULT
 
-    item { Text(appName, modifier = Modifier.padding(8.dp)) }
+    item { Title(appName, Ink.Orange) }
     item {
         Button(
             onClick = { NotificationSettingsStore.setFavorite(appId, !isFavorite) },
             modifier = Modifier.fillMaxWidth().switchSemantics(isFavorite)
         ) {
-            Text("Favorite: ${onOff(isFavorite)}")
+            Text(say(R.string.alerts_favorite_value, onOff(isFavorite)))
         }
     }
     item {
-        Text("Favorites ignore quiet hours only.", modifier = Modifier.padding(horizontal = 8.dp))
+        Hint(say(R.string.alerts_favorite_hint))
     }
     for (choice in AppAlertMode.entries) {
         item {
-            RadioButton(mode == choice, { NotificationSettingsStore.setMode(appId, choice) }) {
+            RadioButton(mode == choice, { NotificationSettingsStore.setMode(appId, choice) }, Modifier.fillMaxWidth()) {
                 Text(modeLabel(choice))
             }
         }
@@ -221,31 +233,31 @@ private fun ScalingLazyListScope.appPage(
                 onClick = { NotificationSettingsStore.mute(appId, 0) },
                 modifier = Modifier.fillMaxWidth()
             ) {
-                Text("Unmute (until ${timeLabel(mutedUntil)})")
+                Text(say(R.string.alerts_unmute, timeLabel(mutedUntil)))
             }
         }
     } else {
-        item { Text("Timed mute", modifier = Modifier.padding(horizontal = 8.dp)) }
+        item { Heading(say(R.string.alerts_timed)) }
         for (minutes in listOf(15, 60, 480)) {
             item {
                 Button(
                     onClick = { NotificationSettingsStore.mute(appId, minutes) },
                     modifier = Modifier.fillMaxWidth()
                 ) {
-                    Text("Mute ${muteLabel(minutes)}")
+                    Text(say(R.string.alerts_mute, muteLabel(minutes)))
                 }
             }
         }
     }
-    item { Text("Haptic") }
+    item { Heading(say(R.string.alerts_haptic)) }
     for (choice in AppHaptic.entries) {
         item {
-            RadioButton(haptic == choice, { NotificationSettingsStore.setHaptic(appId, choice) }) {
+            RadioButton(haptic == choice, { NotificationSettingsStore.setHaptic(appId, choice) }, Modifier.fillMaxWidth()) {
                 Text(hapticLabel(choice))
             }
         }
     }
-    item { Text("Watch sound, vibration and Do Not Disturb settings still apply.") }
+    item { Hint(say(R.string.alerts_system_hint)) }
     item {
         Button(
             onClick = {
@@ -256,10 +268,10 @@ private fun ScalingLazyListScope.appPage(
             },
             modifier = Modifier.fillMaxWidth()
         ) {
-            Text(if (confirmReset) "Confirm reset app" else "Reset app settings")
+            Text(if (confirmReset) say(R.string.alerts_reset_confirm) else say(R.string.alerts_reset))
         }
     }
-    item { Button(onClick = goBack) { Text("Back") } }
+    item { Button(onClick = goBack) { Text(say(R.string.back)) } }
 }
 
 private fun ScalingLazyListScope.historyPage(
@@ -268,19 +280,19 @@ private fun ScalingLazyListScope.historyPage(
     onQuery: (String) -> Unit,
     goBack: () -> Unit
 ) {
-    item { Text("History", modifier = Modifier.padding(8.dp)) }
+    item { Title(say(R.string.alerts_history), Ink.Orange) }
     if (!state.historyEnabled) {
-        item { Text("Session history is off. Turn it on from Notifications.") }
+        item { Hint(say(R.string.alerts_history_off)) }
     } else {
         item {
             Button(
                 onClick = { NotificationSettingsStore.clearHistory() },
                 modifier = Modifier.fillMaxWidth()
             ) {
-                Text("Clear history")
+                Text(say(R.string.alerts_history_clear))
             }
         }
-        item { Text("Search history", modifier = Modifier.padding(horizontal = 8.dp)) }
+        item { Heading(say(R.string.alerts_history_search)) }
         item {
             BasicTextField(
                 value = query,
@@ -290,7 +302,7 @@ private fun ScalingLazyListScope.historyPage(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = 8.dp)
-                    .background(androidx.compose.ui.graphics.Color(0x22FFFFFF))
+                    .card()
                     .padding(8.dp)
             )
         }
@@ -298,7 +310,7 @@ private fun ScalingLazyListScope.historyPage(
         if (state.grouped) {
             val groups = groupHistory(results, state.favorites)
             for (group in groups) {
-                item { Text(group.first().appName, modifier = Modifier.padding(horizontal = 8.dp)) }
+                item { Heading(group.first().appName) }
                 historyRows(group)
             }
         } else {
@@ -306,7 +318,7 @@ private fun ScalingLazyListScope.historyPage(
             historyRows(flat)
         }
     }
-    item { Button(onClick = goBack) { Text("Back") } }
+    item { Button(onClick = goBack) { Text(say(R.string.back)) } }
 }
 
 private fun ScalingLazyListScope.historyRows(entries: List<HistoryEntry>) {
@@ -315,15 +327,15 @@ private fun ScalingLazyListScope.historyRows(entries: List<HistoryEntry>) {
         val uid = e.uid
         val time = e.timeMs
         LocalActionRow(uid to time, "remove", { NotificationSettingsStore.removeHistoryEntry(uid, time) }) { remove ->
-            Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp)) {
+            Column(modifier = Modifier.fillMaxWidth().card(Ink.Orange).padding(horizontal = 12.dp, vertical = 8.dp)) {
                 Text("${e.appName}: ${e.title}")
                 if (e.body.isNotEmpty()) Text(e.body)
                 Button(
                     onClick = remove,
                     modifier = Modifier.fillMaxWidth().semantics {
-                        contentDescription = "Remove ${e.appName} from history"
+                        contentDescription = say(R.string.alerts_remove_from, e.appName)
                     }
-                ) { Text("Remove") }
+                ) { Text(say(R.string.alerts_remove)) }
             }
         }
     }
@@ -335,24 +347,24 @@ private fun ScalingLazyListScope.quietPage(
     pick: (Boolean) -> Unit
 ) {
     val q = state.quietHours
-    item { Text("Quiet hours", modifier = Modifier.padding(8.dp)) }
+    item { Title(say(R.string.alerts_quiet), Ink.Blue) }
     item {
         Button(
             onClick = { NotificationSettingsStore.setQuietHours(QuietHours(!q.enabled, q.startMinute, q.endMinute)) },
             modifier = Modifier.fillMaxWidth().switchSemantics(q.enabled)
         ) {
-            Text("Quiet hours: ${onOff(q.enabled)}")
+            Text(say(R.string.alerts_quiet_value, onOff(q.enabled)))
         }
     }
-    item { Button(onClick = { pick(true) }) { Text("Start ${clockLabel(q.startMinute)}") } }
-    item { Button(onClick = { pick(false) }) { Text("End ${clockLabel(q.endMinute)}") } }
+    item { Button(onClick = { pick(true) }) { Text(say(R.string.alerts_quiet_start, clockLabel(q.startMinute))) } }
+    item { Button(onClick = { pick(false) }) { Text(say(R.string.alerts_quiet_end, clockLabel(q.endMinute))) } }
     item {
         Text(
-            "Equal start and end turns quiet hours off.",
+            say(R.string.alerts_quiet_hint),
             modifier = Modifier.padding(horizontal = 8.dp)
         )
     }
-    item { Button(onClick = goBack) { Text("Back") } }
+    item { Button(onClick = goBack) { Text(say(R.string.back)) } }
 }
 
 private fun setQuiet(q: QuietHours, startMinute: Int = q.startMinute, endMinute: Int = q.endMinute) {
@@ -374,13 +386,13 @@ private fun muteLabel(minutes: Int): String = when (minutes) {
 }
 
 private fun hapticLabel(haptic: AppHaptic): String = when (haptic) {
-    AppHaptic.DEFAULT -> "Default"
-    AppHaptic.SHORT -> "Short"
-    AppHaptic.DOUBLE -> "Double"
-    AppHaptic.OFF -> "Off"
+    AppHaptic.DEFAULT -> say(R.string.haptic_default)
+    AppHaptic.SHORT -> say(R.string.haptic_short)
+    AppHaptic.DOUBLE -> say(R.string.haptic_double)
+    AppHaptic.OFF -> say(R.string.off)
 }
 
-private fun onOff(on: Boolean): String = if (on) "On" else "Off"
+private fun onOff(on: Boolean): String = if (on) say(R.string.on) else say(R.string.off)
 
 /** Exposes a toggle button as a switch to accessibility services, with its on/off state. */
 private fun Modifier.switchSemantics(on: Boolean): Modifier = this.semantics {
@@ -389,7 +401,7 @@ private fun Modifier.switchSemantics(on: Boolean): Modifier = this.semantics {
 }
 
 internal fun modeLabel(mode: AppAlertMode): String = when (mode) {
-    AppAlertMode.ALLOW -> "Allow"
-    AppAlertMode.SILENT -> "Silent"
-    AppAlertMode.BLOCK -> "Block"
+    AppAlertMode.ALLOW -> say(R.string.alert_allow)
+    AppAlertMode.SILENT -> say(R.string.alert_silent)
+    AppAlertMode.BLOCK -> say(R.string.alert_block)
 }

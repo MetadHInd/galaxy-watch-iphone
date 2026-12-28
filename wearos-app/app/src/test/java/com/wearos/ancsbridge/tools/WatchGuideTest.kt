@@ -89,7 +89,8 @@ class WatchGuideTest {
         assertEquals(2, turns[WatchGuide.Turn.U_TURN])
         assertNull(turns[WatchGuide.Turn.STRAIGHT])
         assertNull(TurnBuzz.pattern(TurnBuzz.Kind.SOON, WatchGuide.Turn.LEFT, fast = true))
-        assertNull(TurnBuzz.pattern(TurnBuzz.Kind.ARRIVED, WatchGuide.Turn.ARRIVE, fast = true))
+        for (fast in listOf(false, true)) assertArrayEquals("three short ones at the end", longArrayOf(0, 150, 100, 150, 100, 150),
+            TurnBuzz.pattern(TurnBuzz.Kind.ARRIVED, WatchGuide.Turn.ARRIVE, fast))
         assertArrayEquals(longArrayOf(0, 320, 180, 320), TurnBuzz.pattern(TurnBuzz.Kind.NOW, WatchGuide.Turn.LEFT, fast = true))
     }
 }

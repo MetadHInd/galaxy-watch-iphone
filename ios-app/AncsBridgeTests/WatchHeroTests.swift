@@ -120,7 +120,7 @@ final class WatchHeroTests: XCTestCase {
                 XCTAssertLessThanOrEqual(radius + 2 * Blot.bleed, 0.5 + 1e-9)
                 XCTAssertGreaterThan(radius, Blot.core)
             }
-            for drop in blot.drops {
+            for drop in blot.drops + blot.grain {
                 XCTAssertTrue((drop.radius...(1 - drop.radius)).contains(drop.center.x))
                 XCTAssertTrue((drop.radius...(1 - drop.radius)).contains(drop.center.y))
             }
@@ -134,9 +134,48 @@ final class WatchHeroTests: XCTestCase {
     }
 
     func testTextReadsOnEveryStain() {
-        for kind in WatchFigure.Kind.allCases {
-            XCTAssertGreaterThanOrEqual(Wash.contrast(Wash.deepest(kind.pigment, dark: false), [0, 0, 0]), 4.5, kind.title)
-            XCTAssertGreaterThanOrEqual(Wash.contrast(Wash.deepest(kind.pigment, dark: true), [1, 1, 1]), 4.5, kind.title)
+        for hue in Hue.allCases {
+            XCTAssertGreaterThanOrEqual(Wash.contrast(Wash.deepest(hue.pigment, dark: false), [0, 0, 0]), 4.5, hue.rawValue)
+            XCTAssertGreaterThanOrEqual(Wash.contrast(Wash.deepest(hue.pigment, dark: true), [1, 1, 1]), 4.5, hue.rawValue)
+        }
+    }
+
+    func testTextReadsOnEveryTilePainting() {
+        for dark in [false, true] {
+            let text = Wash.channels(Palette.onTint.hex(dark: dark))
+            for hue in Hue.allCases {
+                for motif in Motif.allCases where motif.subject == nil || hue == .sky {
+                    XCTAssertGreaterThanOrEqual(Wash.contrast(SceneView.worst(hue, motif, dark: dark), text), 4.5, "\(hue) \(motif) \(dark)")
+                }
+                let dry = Wash.mix(Wash.channels(hue.fillTone.hex(dark: dark)), Wash.channels(dark ? Palette.page.dark : 0xFFFFFF), SceneView.dry(dark: dark))
+                XCTAssertGreaterThanOrEqual(Wash.contrast(dry, text), 4.5, "\(hue) \(dark)")
+            }
+        }
+    }
+
+    func testTextReadsOnEverySky() {
+        for dark in [false, true] {
+            for sky in DaySky.allCases {
+                for hue in [sky.hues.high, sky.hues.low, sky.hues.hills] {
+                    let ground = Wash.mix(Wash.channels(Palette.page.hex(dark: dark)), Wash.channels(hue.pigment), DaySky.strength(dark: dark))
+                    XCTAssertGreaterThanOrEqual(Wash.contrast(ground, Wash.channels(Palette.quiet.hex(dark: dark))), 4.5, "\(sky) \(hue) \(dark)")
+                }
+            }
+        }
+    }
+
+    func testTheSkyFollowsTheHour() {
+        XCTAssertEqual([6, 12, 18, 23, 2].map(DaySky.init(hour:)), [.dawn, .day, .dusk, .night, .night])
+    }
+
+    func testEveryPaintingHasSomethingAndStaysNearItsSquare() {
+        for motif in Motif.allCases {
+            let art = motif.drawing
+            XCTAssertFalse(art.lines.isEmpty && art.shapes.isEmpty, "\(motif)")
+            XCTAssertFalse(art.accents.isEmpty, "\(motif)")
+            for box in [art.lines, art.shapes, art.accents].filter({ !$0.isEmpty }).map(\.boundingRect) {
+                XCTAssertTrue(CGRect(x: -0.25, y: -0.25, width: 1.5, height: 1.5).contains(box), "\(motif) \(box)")
+            }
         }
     }
 

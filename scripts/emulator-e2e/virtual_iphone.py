@@ -19,15 +19,21 @@ def weather():
     return (struct.pack('<BBIhBhHB', 0, 1, int(time.time()), 291, 2, 12, 10112, 2) + bytes([14, 29, 2, 10, 15, 30, 61, 80])
             + bytes([1, 5, 31, 24, 80, 60]) + 'Testville'.encode())
 
+def weather_more(now):
+    return struct.pack('<IBhBhHHHBBHHHHHHBH', now, 0, 310, 78, 240, 156, 364, 45, 72, 110, 1200, 10130, 17, 52, 367, 1070, 128, 34)
+
 def agenda():
     title = 'Test Meeting'.encode()
     return bytes([0, 1, 0]) + struct.pack('<I', int(time.time()) + 3600) + bytes([len(title)]) + title
 
-def photo(side=32):
+def photo(side=32, colour=b'\xff\x30\x90', extra=0):
     chunk = lambda kind, data: struct.pack('>I', len(data)) + kind + data + struct.pack('>I', zlib.crc32(kind + data))
-    rows = b''.join(b'\0' + b'\xff\x30\x90' * side for _ in range(side))
+    rows = b''.join(b'\0' + colour * side for _ in range(side))
     return (b'\x89PNG\r\n\x1a\n' + chunk(b'IHDR', struct.pack('>IIBBBBB', side, side, 8, 2, 0, 0, 0))
-            + chunk(b'IDAT', zlib.compress(rows)) + chunk(b'IEND', b''))
+            + (chunk(b'juNk', os.urandom(extra)) if extra else b'') + chunk(b'IDAT', zlib.compress(rows)) + chunk(b'IEND', b''))
+
+# A straight road to the north with a turn at its end: squares of 600 m, one each 150 m
+SQUARES = 12; ROAD = 1200
 
 
 class Phone:
@@ -89,7 +95,7 @@ class Phone:
             for a, m in attrs:
                 val = nt['attrs'].get(a, '').encode()[:m]; out += bytes([a]) + struct.pack('<H', len(val)) + val
             if s.slow: await asyncio.sleep(s.slow)
-            size = min(s.conn.att_mtu - 3, nt.get('chunk', 999)) if s.conn else 20
+            size = min(s.conn.att_mtu - 3, nt.get('chunk', 512)) if s.conn else 20
             for k in range(0, len(out), size): await s.note(s.ds, out[k:k+size])
             log(f'  answered {len(out)} bytes in chunks of {size}')
         elif n == 'CP' and v[0] == 2:
@@ -117,6 +123,7 @@ class Phone:
             if s.close_after is not None:
                 delay, s.close_after = s.close_after, None; await asyncio.sleep(delay); s.remove('companion'); await s.changed()
         elif n == 'B7':
+            if v[1] == 1 and s.deaf > 0: s.deaf -= 1; log('HELLO missed on purpose'); return
             log(f'TOOLS op {v[1]}')
             if v[1] == 1: s.hello_id = v[2:6]; await s.note(s.b7, bytes([1, 2]) + v[2:6] + bytes([s.mask]))
             elif v[1] == 3:
@@ -124,13 +131,41 @@ class Phone:
                 if rid == s.book_id and code in (0, 1): s.book_done = True
                 if rid == s.book_id and code == 2: await s.book_window(rid, 0)
             elif v[1] == 27:
-                log(f'ASKED {v[6]}'); await s.note(s.b7, bytes([1, 27 + v[6]]) + s.hello_id + (weather() if v[6] == 1 else agenda()))
+                log(f'ASKED {v[6]}')
+                body = weather() if v[6] == 1 else agenda(); await s.note(s.b7, bytes([1, 27 + v[6]]) + s.hello_id + body)
+                if v[6] == 1: await s.note(s.b7, bytes([1, 40]) + s.hello_id + weather_more(struct.unpack_from('<I', body, 2)[0]))
             elif v[1] == 26: log(f'WATCH TEMPERATURE {struct.unpack("<h", v[6:8])[0]}')
+            elif v[1] == 39: log(f'PRESSURE {struct.unpack("<Hh", v[6:10])}')
             elif v[1] == 30: log(f'ALTITUDE {struct.unpack("<h", v[6:8])[0]}')
             elif v[1] == 31:
                 log('PHOTO asked'); image = photo(); half = len(image) // 2
                 for i, part in enumerate((image[:half], image[half:])):
                     await s.note(s.b7, bytes([1, 32]) + s.hello_id + v[6:10] + bytes([i, 2]) + part)
+            elif v[1] == 41: log('HEADPHONES asked'); await s.note(s.b7, bytes([1, 41]) + s.hello_id + bytes([s.headphones]))
+            elif v[1] == 42:
+                num, seconds, size, crc = struct.unpack('<BHII', v[6:17]); s.voice = (num, size, crc, bytearray()); log(f'VOICE starts {seconds} s {size} bytes for {v[17:].decode()!r}')
+            elif v[1] == 43:
+                num, at = struct.unpack('<BI', v[6:11]); want, size, crc, got = s.voice
+                if num != want or at != len(got): log(f'VOICE piece out of place {at}'); return
+                got += v[11:]
+                if len(got) == size:
+                    whole = zlib.crc32(got) == crc; open(D + '/voice.m4a', 'wb').write(got); log(f'VOICE whole {whole}')
+                    await s.note(s.b7, bytes([1, 44]) + s.hello_id + bytes([num, 0 if whole else 2]))
+            elif v[1] == 47:
+                num, at = struct.unpack('<BI', v[6:11]); log(f'SHARE next {at}')
+                if num != s.shared[0] or at >= len(s.shared[1]): log('SHARE whole' if at == len(s.shared[1]) else 'SHARE refused'); return
+                size = min(s.conn.att_mtu - 3, 512) - 11
+                for k in range(at, min(len(s.shared[1]), at + 16 * size), size):
+                    if s.lose > 0: s.lose -= 1; continue
+                    await s.note(s.b7, bytes([1, 46]) + s.hello_id + struct.pack('<BI', num, k) + s.shared[1][k:k+size]); await asyncio.sleep(0.004)
+            elif v[1] == 35: log(f'VIEW {list(v[6:])}')
+            elif v[1] == 34: log('GUIDE END from the watch')
+            elif v[1] == 36:
+                key = struct.unpack('<I', v[6:10])[0]; index = key & 0x3FF; log(f'MAP asked {key >> 14}/{index}')
+                image = photo(440, b'\x20\xc0\x40', 12_000) if index < SQUARES else b''
+                size = min(s.conn.att_mtu - 3, 512) - 12; parts = [image[k:k+size] for k in range(0, len(image), size)]
+                for i, part in enumerate(parts or [b'']):
+                    await s.note(s.b7, bytes([1, 37]) + s.hello_id + v[6:10] + bytes([i, len(parts)]) + part); await asyncio.sleep(0.004)  # the virtual radio loses pieces of a burst
             elif v[1] == 25:
                 rid, nxt = struct.unpack('<IH', v[2:8]); log(f'BOOK next {nxt}')
                 if rid == s.book_id: await s.book_window(rid, nxt)
@@ -138,7 +173,8 @@ class Phone:
         size = min(s.conn.att_mtu - 3, 512) - 8
         for q in range(nxt, (nxt // 16 + 1) * 16):
             if q * size < len(s.book): await s.tool(23, rid, struct.pack('<H', q) + s.book[q*size:(q+1)*size])
-    hello_id = bytes(4); mask = 0; book = b''; book_id = 0; next_id = 0
+    headphones = 0; voice = (0, 0, 0, bytearray()); shared = (0, b''); lose = 0
+    hello_id = bytes(4); deaf = 0; mask = 0; book = b''; book_id = 0; next_id = 0
     async def tool(s, op, i, payload=b''): await s.note(s.b7, bytes([1, op]) + struct.pack('<I', i) + payload)
     async def send_book(s):
         # Like the iPhone app: no answer in time means starting over, three times at most.
@@ -163,20 +199,35 @@ class Phone:
         a = line.split(' ', 1); k = a[0]; r = a[1] if len(a) > 1 else ''
         if k == 'note': log('## ' + r)
         elif k == 'n':
-            j = json.loads(r); uid = j['uid']; s.notes[uid] = {'cat': j.get('cat', 4), 'flags': j.get('flags', 0), 'chunk': j.get('chunk', 999), 'attrs': {0: j.get('app', 'net.whatsapp.WhatsApp'), 1: j.get('t', ''), 2: j.get('s', ''), 3: j.get('m', ''), 5: '20261225T023000', 6: j.get('pos', ''), 7: j.get('neg', '')}}
+            j = json.loads(r); uid = j['uid']; s.notes[uid] = {'cat': j.get('cat', 4), 'flags': j.get('flags', 0), 'chunk': j.get('chunk', 512), 'attrs': {0: j.get('app', 'net.whatsapp.WhatsApp'), 1: j.get('t', ''), 2: j.get('s', ''), 3: j.get('m', ''), 5: '20261225T023000', 6: j.get('pos', ''), 7: j.get('neg', '')}}
             await s.event(0, uid)
         elif k == 'trust': s.mask = int(r); await s.note(s.b7, bytes([1, 2]) + s.hello_id + bytes([int(r)]))
         elif k == 'book':
             s.book = ''.join(f'Persona {i:04d} ñ\0+57 300 {i:07d}\n' for i in range(int(r))).encode()
             asyncio.get_running_loop().create_task(s.send_book())
         elif k == 'route': m, la, lo = r.split(); await s.request(24, struct.pack('<Bii', int(m), int(la), int(lo)))
+        elif k == 'guide':  # metres from the start, number of the route, 2 left or 6 right, street
+            along, route, turn, street = r.split(' ', 3); along = int(along); index = min(SQUARES - 1, round((along + 60) / 150)); left = ROAD - along
+            points = [(0, 0), (0, 0), (0, left), (300 if turn == '6' else -300, left)]
+            await s.note(s.b7, bytes([1, 33]) + s.hello_id + struct.pack('<BBIIIHIhhHHBB', 8, int(turn), left, left + 300, (left + 300) // 10, 0,
+                int(route) << 14 | index, 0, index * 150 - along, 600, 0, 10, len(points)) + b''.join(struct.pack('<hh', *p) for p in points) + f'Turn onto {street}'.encode())
+        elif k == 'arrived':
+            await s.note(s.b7, bytes([1, 33]) + s.hello_id + struct.pack('<BBIIIHIhhHHBB', 25, 8, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0) + b'You have arrived')
+        elif k == 'guide_end': await s.note(s.b7, bytes([1, 34]) + s.hello_id)
         elif k == 'mod': await s.event(1, int(r))
         elif k == 'rm': await s.event(2, int(r))
         elif k == 'call': await s.note(s.b4, bytes([int(r)])); log(f'B4 state {r}')
         elif k == 'track': t, ar = r.split('|'); await s.track(t, ar)
         elif k == 'play': await s.play(int(r), 30.0)
         elif k == 'slow': s.slow = float(r)
+        elif k == 'pressure': await s.note(s.b7, bytes([1, 39]) + s.hello_id)
         elif k == 'mute': s.mute = int(r)
+        elif k == 'headphones': s.headphones = int(r)
+        elif k == 'picture': open(D + '/picture.png', 'wb').write(photo(440, b'\x30\x60\xd0', 12_000)); await s.run(f'share 1 0 {D}/picture.png')
+        elif k == 'share':  # 0 an audio or 1 a picture, how many pieces to lose, file
+            kind, lose, path = r.split(' ', 2); data = open(path, 'rb').read(); s.lose = int(lose); s.shared = (s.shared[0] % 255 + 1, data)
+            await s.note(s.b7, bytes([1, 45]) + s.hello_id + struct.pack('<BBII', s.shared[0], int(kind), len(data), zlib.crc32(data)))
+        elif k == 'deaf': s.deaf = int(r)
         elif k == 'raw': await s.note(s.ds, bytes.fromhex(r)); log('raw DS')
         elif k == 'app0_after_health': s.close_after = float(r)
         elif k == 'app0': s.remove('companion'); await s.changed()

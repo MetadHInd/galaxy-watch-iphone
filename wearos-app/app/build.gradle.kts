@@ -25,6 +25,12 @@ android {
                 "proguard-rules.pro"
             )
         }
+        // For the wrist: as light as the release, with the debug key so that it replaces the debug build and keeps its data
+        create("watch") {
+            initWith(getByName("release"))
+            signingConfig = signingConfigs.getByName("debug")
+            matchingFallbacks += "release"
+        }
     }
 
     testOptions {

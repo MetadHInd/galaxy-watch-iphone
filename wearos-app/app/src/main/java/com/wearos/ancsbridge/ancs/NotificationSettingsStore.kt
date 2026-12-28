@@ -17,7 +17,9 @@ data class NotificationSettingsState(
     val mutedUntil: Map<String, Long> = emptyMap(),
     val haptics: Map<String, AppHaptic> = emptyMap(),
     val grouped: Boolean = false,
-    val quietHours: QuietHours = QuietHours()
+    val quietHours: QuietHours = QuietHours(),
+    val calmChats: Boolean = false,
+    val phoneLeft: Boolean = false
 ) {
     /**
      * Returns a copy without per-app settings for [appId]: mode, favorite, timed mute and haptic.
@@ -58,6 +60,8 @@ object NotificationSettingsStore {
     private val haptics = mutableMapOf<String, AppHaptic>()
     private var grouped = false
     private var quietHours = QuietHours()
+    private var calmChats = false
+    private var phoneLeft = false
 
     private val _state = MutableStateFlow(snapshotLocked())
     val state: StateFlow<NotificationSettingsState> = _state.asStateFlow()
@@ -92,6 +96,8 @@ object NotificationSettingsStore {
         }
         expired.apply()
         grouped = p.getBoolean("grouped", false)
+        calmChats = p.getBoolean("calm_chats", false)
+        phoneLeft = p.getBoolean("phone_left", false)
         quietHours = QuietHours(p.getBoolean("quiet", false), p.getInt("quiet_start", 1320), p.getInt("quiet_end", 420))
         hidePreview = p.getBoolean(KEY_HIDE_PREVIEW, false)
         publishLocked()
@@ -140,6 +146,22 @@ object NotificationSettingsStore {
     fun setGrouped(enabled: Boolean) {
         grouped = enabled
         prefs?.edit()?.putBoolean("grouped", enabled)?.apply()
+        publishLocked()
+    }
+
+    /** One alert a minute in each chat. */
+    @Synchronized
+    fun setCalmChats(enabled: Boolean) {
+        calmChats = enabled
+        prefs?.edit()?.putBoolean("calm_chats", enabled)?.apply()
+        publishLocked()
+    }
+
+    /** Tell when the iPhone stays behind. */
+    @Synchronized
+    fun setPhoneLeft(enabled: Boolean) {
+        phoneLeft = enabled
+        prefs?.edit()?.putBoolean("phone_left", enabled)?.apply()
         publishLocked()
     }
 
@@ -239,7 +261,8 @@ object NotificationSettingsStore {
         historyEnabled = historyEnabled,
         hidePreview = hidePreview,
         history = history.snapshot(), favorites = favorites.toSet(), mutedUntil = mutedUntil.toMap(),
-        haptics = haptics.toMap(), grouped = grouped, quietHours = quietHours
+        haptics = haptics.toMap(), grouped = grouped, quietHours = quietHours,
+        calmChats = calmChats, phoneLeft = phoneLeft
     )
 
     private fun publishLocked() {

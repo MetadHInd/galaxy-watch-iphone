@@ -52,7 +52,7 @@ struct ContentView: View {
                 do { try await Task.sleep(for: .seconds(120), tolerance: .seconds(5)) } catch { return }
             }
         }
-        .onOpenURL { if let destination = BridgeDestination(url: $0) { navigate(destination) } }
+        .onOpenURL { if $0.isFileURL { WatchShareStatus.shared.open($0) } else if let destination = BridgeDestination(url: $0) { navigate(destination) } }
         .onChange(of: launch.pending, initial: true) { _, target in
             guard let target else { return }
             launch.pending = nil

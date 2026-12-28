@@ -42,12 +42,43 @@ struct WatchStatusWidget: Widget {
     var body: some WidgetConfiguration {
         StaticConfiguration(kind: BridgeWidgetStore.kind, provider: StatusProvider()) { entry in
             StatusWidgetView(entry: entry)
-                .containerBackground(.background, for: .widget)
+                .containerBackground(for: .widget) { WidgetPaper() }
                 .widgetURL(URL(string: "wearbridge://home"))
         }
         .configurationDisplayName("Watch status")
         .description("Check the last connection and battery reading. Open camera and find controls from the medium widget.")
         .supportedFamilies([.systemSmall, .systemMedium, .accessoryInline, .accessoryCircular, .accessoryRectangular])
+    }
+}
+
+/// Two thin washes on the paper of the app, cut by the corners so the text stays mostly on plain paper.
+private struct WidgetPaper: View {
+    @Environment(\.colorScheme) private var scheme
+
+    var body: some View {
+        let dark = scheme == .dark
+        Canvas { context, size in
+            func wash(_ x: Double, _ y: Double, _ radius: Double, _ color: Color, _ start: Double) {
+                for layer in 0..<4 {
+                    var path = Path()
+                    for step in 0...60 {
+                        let turn = Double(step) / 60 * 2 * .pi, shift = start + Double(layer) * 0.35
+                        let far = radius * (1 + 0.05 * sin(2 * turn + shift) + 0.035 * sin(3 * turn + shift * 2) + 0.02 * sin(5 * turn - shift))
+                        let point = CGPoint(x: x + far * cos(turn), y: y + far * sin(turn))
+                        if step == 0 { path.move(to: point) } else { path.addLine(to: point) }
+                    }
+                    path.closeSubpath()
+                    context.fill(path, with: .color(color.opacity(0.04)))
+                    context.stroke(path, with: .color(color.opacity(layer.isMultiple(of: 2) ? 0.22 : 0.1)), lineWidth: 1)
+                }
+            }
+            wash(size.width, 0, size.height * 0.36, .teal, 0.4)
+            wash(size.width, size.height, size.height * 0.24, .indigo, 2.1)
+            for (x, y, radius) in [(0.955, 0.42, 1.6), (0.93, 0.47, 1.1), (0.96, 0.7, 1.3)] {
+                context.fill(Path(ellipseIn: CGRect(x: size.width * x, y: size.height * y, width: radius * 2, height: radius * 2)), with: .color(.teal.opacity(0.5)))
+            }
+        }
+        .background(dark ? Color(red: 0.09, green: 0.082, blue: 0.122) : Color(red: 0.992, green: 0.98, blue: 0.957))
     }
 }
 
@@ -58,7 +89,7 @@ private struct StatusWidgetView: View {
     private var charge: String { entry.snapshot?.charge(at: entry.date).map { "\($0)%" } ?? "—" }
     private var batteryLabel: String {
         guard let snapshot = entry.snapshot, let value = snapshot.lastCharge(at: entry.date) else { return "—" }
-        return snapshot.charge(at: entry.date) == nil ? "Last \(value)%" : "\(value)%"
+        return snapshot.charge(at: entry.date) == nil ? String(localized: "Last \(Int(value))%") : "\(value)%"
     }
 
     var body: some View {
@@ -69,18 +100,18 @@ private struct StatusWidgetView: View {
                 Text(charge).font(.caption.bold()).minimumScaleFactor(0.7)
             }.accessibilityElement(children: .ignore).accessibilityLabel("Watch: \(status), battery \(charge)")
         case .accessoryInline:
-            Label("\(status) · \(charge)", systemImage: "applewatch")
+            Label("\(String(localized: String.LocalizationValue(status))) · \(charge)", systemImage: "applewatch")
         case .accessoryRectangular:
             VStack(alignment: .leading, spacing: 2) {
-                Label(status, systemImage: "applewatch").font(.headline)
+                Label(LocalizedStringKey(status), systemImage: "applewatch").font(.headline)
                 Text("Battery · \(batteryLabel)").font(.caption)
                 updated
             }
         default:
             HStack(spacing: 12) {
                 VStack(alignment: .leading, spacing: 4) {
-                    Label("WearBridge", systemImage: "applewatch").font(.caption.bold()).foregroundStyle(.teal)
-                    Text(status).font(.headline).minimumScaleFactor(0.75)
+                    Label("WearBridge", systemImage: "applewatch").font(.caption.bold())
+                    Text(LocalizedStringKey(status)).font(.headline).minimumScaleFactor(0.75)
                     Spacer(minLength: 2)
                     if let value = entry.snapshot?.charge(at: entry.date) {
                         Gauge(value: Double(value), in: 0...100) {

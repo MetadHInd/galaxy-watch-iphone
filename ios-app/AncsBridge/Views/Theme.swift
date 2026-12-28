@@ -132,6 +132,117 @@ struct PageForm<Content: View>: View {
     }
 }
 
+// MARK: - Pieces every screen shares
+
+/// A card: one shape, one surface and one shadow for all of them.
+enum CardShape {
+    static let radius = 22.0
+    static let inside = 18.0
+}
+
+extension View {
+    func homeCard() -> some View {
+        frame(maxWidth: .infinity, alignment: .leading)
+            .padding(CardShape.inside)
+            .cardSurface()
+    }
+
+    /// Only the paper of a card, for what brings its own spacing.
+    func cardSurface() -> some View { modifier(CardSurface()) }
+}
+
+private struct CardSurface: ViewModifier {
+    @Environment(\.colorScheme) private var scheme
+
+    func body(content: Content) -> some View {
+        let shape = RoundedRectangle(cornerRadius: CardShape.radius, style: .continuous)
+        content
+            .background {
+                // In the dark a shadow is not seen: a fine edge does its work
+                shape.fill(Color.card)
+                    .shadow(color: .black.opacity(scheme == .dark ? 0 : 0.06), radius: 10, y: 4)
+                    .overlay(shape.strokeBorder(Color.primary.opacity(scheme == .dark ? 0.08 : 0.04)))
+            }
+    }
+}
+
+/// A symbol on a small dab of color.
+struct IconBadge: View {
+    let image: String
+    let hue: Hue
+    @ScaledMetric(relativeTo: .subheadline) private var side = 34.0
+
+    var body: some View {
+        Image(systemName: image).font(.subheadline.weight(.semibold)).foregroundStyle(Color.onTint)
+            .frame(width: min(side, 52), height: min(side, 52))
+            .background {
+                let dab = DabShape(seed: UInt64(Hue.allCases.firstIndex(of: hue) ?? 0) + 200)
+                dab.fill(hue.fill).overlay(dab.stroke(Color(hex: hue.pigment).opacity(0.7), lineWidth: 1))
+            }
+            .accessibilityHidden(true)
+    }
+}
+
+/// The name of a group of cards.
+struct SectionTitle: View {
+    let text: LocalizedStringKey
+    let hue: Hue
+    init(_ text: LocalizedStringKey, hue: Hue = .violet) { (self.text, self.hue) = (text, hue) }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 3) {
+            Text(text).font(.title2.bold()).accessibilityAddTraits(.isHeader)
+            BrushStroke(hue: hue)
+        }
+    }
+}
+
+/// One line of a list: badge, name and, below, what it is for.
+struct RowLabel: View {
+    let title: LocalizedStringKey
+    var detail: LocalizedStringKey?
+    let image: String
+    let hue: Hue
+
+    var body: some View {
+        HStack(spacing: 14) {
+            IconBadge(image: image, hue: hue)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title)
+                if let detail { Text(detail).font(.footnote).foregroundStyle(Color.quiet) }
+            }
+        }
+        .padding(.vertical, 2)
+        .accessibilityElement(children: .combine)
+    }
+}
+
+/// The top of a screen that explains something: a symbol on a watercolor stain.
+struct PageEmblem: View {
+    let title: LocalizedStringKey
+    var detail: LocalizedStringKey?
+    let image: String
+    let hue: Hue
+
+    var body: some View {
+        VStack(spacing: 8) {
+            ZStack {
+                let seed = UInt64(Hue.allCases.firstIndex(of: hue) ?? 0) + 70
+                BlotView(seed: seed + 20, pigment: hue.companion.pigment).frame(width: 74).offset(x: -66, y: 26)
+                BlotView(seed: seed + 40, pigment: hue.companion.pigment).frame(width: 46).offset(x: 70, y: -36)
+                BlotView(seed: seed, pigment: hue.pigment)
+                Image(systemName: image).font(.system(size: 42, weight: .medium)).foregroundStyle(Color.primary)
+            }
+            .frame(width: 132, height: 132)
+            .accessibilityHidden(true)
+            Text(title).font(.title2.bold()).accessibilityAddTraits(.isHeader)
+            if let detail { Text(detail).font(.subheadline).foregroundStyle(Color.quiet) }
+        }
+        .multilineTextAlignment(.center)
+        .frame(maxWidth: .infinity)
+    }
+}
+
 // MARK: - Light or dark
 
 enum Appearance: String, CaseIterable, Identifiable {
@@ -141,9 +252,9 @@ enum Appearance: String, CaseIterable, Identifiable {
 
     var title: String {
         switch self {
-        case .system: "System"
-        case .light: "Light"
-        case .dark: "Dark"
+        case .system: String(localized: "System")
+        case .light: String(localized: "Light")
+        case .dark: String(localized: "Dark")
         }
     }
 

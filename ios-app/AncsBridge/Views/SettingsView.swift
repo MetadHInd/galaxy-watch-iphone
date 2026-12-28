@@ -16,48 +16,21 @@ struct SettingsView: View {
                     NavigationLink {
                         PermissionOverview(manager: viewModel.peripheralManager,
                                            health: viewModel.peripheralManager.healthSyncManager)
-                    } label: { Label("Permissions", systemImage: "hand.raised") }
+                    } label: { RowLabel(title: "Permissions", image: "hand.raised.fill", hue: .olive) }
                     NavigationLink {
                         WatchManagementView(manager: viewModel.peripheralManager)
-                    } label: { Label("Manage watches", systemImage: "applewatch") }
+                    } label: { RowLabel(title: "Manage watches", image: "applewatch", hue: .blue) }
                     NavigationLink {
                         ConnectionHistoryView(history: viewModel.peripheralManager.history)
-                    } label: { Label("History and diagnostics", systemImage: "clock.arrow.circlepath") }
+                    } label: { RowLabel(title: "History and diagnostics", image: "clock.arrow.circlepath", hue: .slate) }
                 }
-                // Features
-                Section {
-                    NavigationLink {
-                        QuickReplySettingsView()
-                    } label: {
-                        Label {
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text("Quick Reply Messages")
-                                Text("Set up the Shortcut. Edit call replies on your watch.")
-                                    .font(.caption)
-                                    .foregroundStyle(Color.quiet)
-                            }
-                        } icon: {
-                            Image(systemName: "text.bubble")
-                                .foregroundStyle(Hue.blue.accent)
-                        }
+                Section("On the watch") {
+                    NavigationLink { QuickReplySettingsView() } label: {
+                        RowLabel(title: "Quick Reply Messages", detail: "Set up the Shortcut. Edit call replies on your watch.", image: "text.bubble.fill", hue: .teal)
                     }
-
-                    NavigationLink {
-                        TriggersView()
-                    } label: {
-                        Label {
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text("Remote Triggers")
-                                Text("Launch watch apps or open links from this phone")
-                                    .font(.caption)
-                                    .foregroundStyle(Color.quiet)
-                            }
-                        } icon: {
-                            Image(systemName: "appclip")
-                                .foregroundStyle(Hue.amber.accent)
-                        }
+                    NavigationLink { TriggersView() } label: {
+                        RowLabel(title: "Remote Triggers", detail: "Launch watch apps or open links from this phone", image: "square.grid.2x2.fill", hue: .violet)
                     }
-
                     LiveCallToggle()
                 }
 
@@ -66,12 +39,12 @@ struct SettingsView: View {
                     NavigationLink {
                         AboutWearBridgeView()
                     } label: {
-                        Label("About WearBridge", systemImage: "info.circle")
+                        RowLabel(title: "About WearBridge", image: "info.circle.fill", hue: .sand)
                     }
                     NavigationLink {
                         HowItWorksView()
                     } label: {
-                        Label("How it Works", systemImage: "questionmark.circle")
+                        RowLabel(title: "How it Works", image: "questionmark.circle.fill", hue: .sky)
                     }
 
                     HStack {
@@ -97,8 +70,15 @@ struct WatchAlertsSection: View {
 
     var body: some View {
         Section("Watch alerts") {
-            Toggle("Disconnected for a minute", isOn: Binding(get: { viewModel.disconnectAlerts }, set: viewModel.setDisconnectAlerts))
-            Toggle("Watch battery at 20% or less", isOn: Binding(get: { viewModel.lowBatteryAlerts }, set: viewModel.setLowBatteryAlerts))
+            Toggle(isOn: Binding(get: { viewModel.disconnectAlerts }, set: viewModel.setDisconnectAlerts)) {
+                RowLabel(title: "Disconnected for a minute", image: "applewatch.slash", hue: .coral)
+            }
+            Toggle(isOn: Binding(get: { viewModel.lowBatteryAlerts }, set: viewModel.setLowBatteryAlerts)) {
+                RowLabel(title: "Watch battery at 20% or less", image: "battery.25percent", hue: .amber)
+            }
+            Toggle(isOn: Binding(get: { viewModel.chargedAlerts }, set: viewModel.setChargedAlerts)) {
+                RowLabel(title: "Watch fully charged", image: "battery.100percent.bolt", hue: .green)
+            }
             if let message = viewModel.alertMessage {
                 Text(message).font(.footnote).foregroundStyle(Color.quiet)
                 Link("Open app settings", destination: URL(string: UIApplication.openSettingsURLString)!)
@@ -115,17 +95,7 @@ struct LiveCallToggle: View {
             viewModel.peripheralManager.directory.setLiveCalls(enabled)
             viewModel.peripheralManager.updateCallStateObserving()
         })) {
-            Label {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("Live Call Status")
-                    Text("Share call state with the selected watch while WearBridge is running.")
-                        .font(.caption)
-                        .foregroundStyle(Color.quiet)
-                }
-            } icon: {
-                Image(systemName: "phone.connection")
-                    .foregroundStyle(Hue.green.accent)
-            }
+            RowLabel(title: "Live Call Status", detail: "Share call state with the selected watch while WearBridge is running.", image: "phone.connection.fill", hue: .green)
         }
         .disabled(viewModel.peripheralManager.directory.selected == nil)
     }
@@ -135,22 +105,23 @@ struct PermissionOverview: View {
     @ObservedObject var manager: PeripheralManager
     @ObservedObject var health: HealthSyncManager
     @Environment(\.scenePhase) private var phase
-    @State private var notifications = "Checking…"
+    @State private var notifications = String(localized: "Checking…")
 
     var body: some View {
         PageList {
+            BannerSection(function: .permissions)
             Section("iPhone") {
-                LabeledContent("Bluetooth", value: manager.bluetoothState == .unauthorized ? "Denied" :
-                    manager.bluetoothState == .poweredOn ? "On" : "Unavailable")
+                LabeledContent("Bluetooth", value: manager.bluetoothState == .unauthorized ? String(localized: "Denied") :
+                    manager.bluetoothState == .poweredOn ? String(localized: "On") : String(localized: "Unavailable"))
                 LabeledContent("Notifications", value: notifications)
                 LabeledContent("Camera", value: camera)
                 LabeledContent("Add to Photos", value: photos)
-                LabeledContent("Contacts", value: PhoneContacts().hasAccess ? "Allowed" : "Not allowed")
+                LabeledContent("Contacts", value: PhoneContacts().hasAccess ? String(localized: "Allowed") : String(localized: "Not allowed"))
                 Link("Open app settings", destination: URL(string: UIApplication.openSettingsURLString)!)
             }
             Section("Apple Health") {
-                Text(!health.isHealthKitAuthorized ? "No write access" :
-                    health.deniedMetrics.isEmpty ? "All writes allowed" : "Partial write access")
+                Text(!health.isHealthKitAuthorized ? String(localized: "No write access") :
+                    health.deniedMetrics.isEmpty ? String(localized: "All writes allowed") : String(localized: "Partial write access"))
                 Text("Review individual permissions in Health → profile → Apps and Services → WearBridge.")
             }
             Section("Watch permissions") {
@@ -162,27 +133,27 @@ struct PermissionOverview: View {
             guard phase == .active else { return }
             health.refreshAuthorization()
             switch await UNUserNotificationCenter.current().notificationSettings().authorizationStatus {
-            case .authorized: notifications = "Allowed"
-            case .provisional, .ephemeral: notifications = "Limited"
-            case .notDetermined: notifications = "Not requested"
-            default: notifications = "Unavailable"
+            case .authorized: notifications = String(localized: "Allowed")
+            case .provisional, .ephemeral: notifications = String(localized: "Limited")
+            case .notDetermined: notifications = String(localized: "Not requested")
+            default: notifications = String(localized: "Unavailable")
             }
         }
     }
 
     private var camera: String {
         switch AVCaptureDevice.authorizationStatus(for: .video) {
-        case .authorized: "Allowed"
-        case .notDetermined: "Not requested"
-        default: "Unavailable"
+        case .authorized: String(localized: "Allowed")
+        case .notDetermined: String(localized: "Not requested")
+        default: String(localized: "Unavailable")
         }
     }
 
     private var photos: String {
         switch PHPhotoLibrary.authorizationStatus(for: .addOnly) {
-        case .authorized, .limited: "Allowed"
-        case .notDetermined: "Not requested"
-        default: "Unavailable"
+        case .authorized, .limited: String(localized: "Allowed")
+        case .notDetermined: String(localized: "Not requested")
+        default: String(localized: "Unavailable")
         }
     }
 }
@@ -191,9 +162,10 @@ struct AboutWearBridgeView: View {
     var body: some View {
         PageList {
             Section {
-                Text("Your iPhone, on your wrist").font(.title3.bold())
-                Text("WearBridge mirrors your iPhone notifications to your Wear OS watch in real time, directly over Bluetooth. Only the route screen uses the internet, to find places.")
-                    .font(.subheadline).foregroundStyle(Color.quiet)
+                PageEmblem(title: "Your iPhone, on your wrist",
+                           detail: "WearBridge mirrors your iPhone notifications to your Wear OS watch in real time, directly over Bluetooth. Only the route screen uses the internet, to find places.",
+                           image: "applewatch", hue: .blue)
+                    .padding(.vertical, 8)
             }
             Section("Features") {
                 featureRow("Phone Calls", "Full-screen incoming call overlay with answer, decline and quick reply.", "phone.arrow.down.left", .green)
@@ -215,17 +187,9 @@ struct AboutWearBridgeView: View {
         .navigationBarTitleDisplayMode(.inline)
     }
 
-    private func featureRow(_ title: String, _ detail: String, _ icon: String, _ hue: Hue) -> some View {
-        Label {
-            VStack(alignment: .leading, spacing: 2) {
-                Text(title)
-                Text(detail).font(.caption).foregroundStyle(Color.quiet)
-            }
-        } icon: {
-            Image(systemName: icon).foregroundStyle(hue.accent)
-        }
+    private func featureRow(_ title: LocalizedStringKey, _ detail: LocalizedStringKey, _ icon: String, _ hue: Hue) -> some View {
+        RowLabel(title: title, detail: detail, image: icon, hue: hue)
     }
-
 }
 
 /// One list for saved, nearby and system-discovered watches. Discovery entries are never matched to saved identities.
@@ -288,6 +252,7 @@ struct WatchManagementView: View {
 
     var body: some View {
         PageList {
+            BannerSection(function: .watches)
             Section {
                 if savedRows.isEmpty {
                     Text("No saved watches. Pair a new watch to add one.").foregroundStyle(Color.quiet)
@@ -494,6 +459,7 @@ struct ConnectionHistoryView: View {
 
     var body: some View {
         PageList {
+            BannerSection(function: .history)
             Section {
                 ShareLink(item: history.report) { Label("Share event counts", systemImage: "square.and.arrow.up") }
             } footer: {

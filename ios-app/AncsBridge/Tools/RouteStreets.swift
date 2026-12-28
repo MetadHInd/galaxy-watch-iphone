@@ -52,8 +52,8 @@ final class RouteStreets {
     static let pixels = 440
     static let maxPieces = 48
     static let maxBytes = 23_000
-    /// Squares drawn ahead for each level.
-    private static let ahead = [60, 12, 6, 8]
+    /// Squares drawn ahead for each level: of the usual one, 30 km in a car, for the watch to keep the whole route.
+    private static let ahead = [200, 12, 6, 8]
     /// The squares that are not on the route are numbered after its own.
     private static let firstLoose = 1_001, lastLoose = 1_022
 
@@ -64,8 +64,11 @@ final class RouteStreets {
     /// The last loose square of each kind.
     private var loose: [Int: Int] = [:]
     private var wish: Wish?
-    private var drawing = false
-    private var retryAt = Date.distantPast
+    /// What a finger looks at does not wait for the way ahead: one of each at a time.
+    private var drawing: Set<Bool> = []
+    private var retryAt: [Bool: Date] = [:]
+    /// A square was drawn: it may be the one the watch waits for.
+    var ready: (() -> Void)?
 
     /// The streets of the route before a new one was searched: they serve until the new ones are drawn.
     private var before: RouteStreets?
@@ -75,6 +78,32 @@ final class RouteStreets {
         self.before = before
         self.track = track
         strips = [1.0, 3, 10, 0.4].map { MapStrip(span: (mode == .drive ? 600 : 300) * $0, total: track.total) }
+        if let before { inherit(before) }
+    }
+
+    /// What is already drawn and shows the same place serves the new route too: a new search changes the line, not the map.
+    private func inherit(_ old: RouteStreets) {
+        for (kind, drawn) in Dictionary(grouping: old.squares, by: { $0.key >> 10 }) {
+            let strip = strips[kind & 3]
+            for index in 0..<strip.count {
+                let (middle, heading) = place(index, strip)
+                let found = Self.serving(drawn.map { (length(track.metres(from: middle, to: $0.value.middle)), $0.value.heading) }, heading: heading, span: strip.span)
+                if let found { squares[kind << 10 | index] = drawn[found].value }
+            }
+        }
+    }
+
+    /// Of the squares drawn, by their distance and direction, the one that shows this place as well as its own would. Pure.
+    static func serving(_ drawn: [(away: Double, heading: Double)], heading: Double, span: Double) -> Int? {
+        drawn.indices.filter {
+            drawn[$0].away < span * 0.1 && abs((drawn[$0].heading - heading + 540).truncatingRemainder(dividingBy: 360) - 180) < 60
+        }.min { drawn[$0].away < drawn[$1].away }
+    }
+
+    /// The middle of a square of the route. The way ahead points up, so that the names can be read.
+    private func place(_ index: Int, _ strip: MapStrip) -> (middle: CLLocationCoordinate2D, heading: Double) {
+        let middle = strip.middle(index)
+        return (track.coordinate(at: middle), track.bearing(from: middle - strip.span * 0.1, to: middle + strip.span * 0.2))
     }
 
     /// Light by day and dark by night, like the maps people know. The iPhone's clock decides, also halfway.
@@ -96,7 +125,7 @@ final class RouteStreets {
                 return .init(key: base | UInt32(id), offset: track.metres(from: here, to: square.middle), span: square.span, heading: square.heading)
             }
         }
-        return before?.nearest(to: wish, from: here)
+        return nearest(to: wish, from: here) ?? before?.nearest(to: wish, from: here)
     }
 
     /// Any square already drawn that shows this place.
@@ -125,38 +154,46 @@ final class RouteStreets {
     }
 
     /// What is missing: first what is looked at, then the way ahead.
-    private func next(_ wish: Wish) -> (id: Int, level: Int, middle: CLLocationCoordinate2D, heading: Double)? {
+    private func next(_ wish: Wish, loose isLoose: Bool) -> (id: Int, level: Int, middle: CLLocationCoordinate2D, heading: Double)? {
         let level = wish.level, kind = kind(level, wish.paint)
-        let (_, fits) = routeSquare(wish, level)
-        if !fits, loose[kind].map({ distance(wish.middle, $0) > strips[level].span * 0.15 }) ?? true {
+        if isLoose {
+            guard !routeSquare(wish, level).fits, loose[kind].map({ distance(wish.middle, $0) > strips[level].span * 0.15 }) ?? true else { return nil }
             let last = loose[kind].map { $0 & 0x3FF } ?? Self.lastLoose
             return (kind << 10 | (last < Self.lastLoose ? last + 1 : Self.firstLoose), level, wish.middle, wish.heading)
         }
-        // The closest ones only when someone looks from there
-        for level in [level] + (0..<3).filter({ $0 != level }) {
-            let strip = strips[level], first = strip.index(at: wish.along)
-            for index in first..<min(strip.count, first + Self.ahead[level]) {
-                let id = self.kind(level, wish.paint) << 10 | index
-                guard squares[id] == nil else { continue }
-                // The way ahead points up, so that the names can be read
-                let middle = strip.middle(index)
-                return (id, level, track.coordinate(at: middle), track.bearing(from: middle - strip.span * 0.1, to: middle + strip.span * 0.2))
-            }
+        for (level, index) in Self.order(level: level, first: strips.map { $0.index(at: wish.along) }, counts: strips.map(\.count)) {
+            let id = self.kind(level, wish.paint) << 10 | index
+            guard squares[id] == nil else { continue }
+            let (middle, heading) = place(index, strips[level])
+            return (id, level, middle, heading)
         }
         return nil
     }
 
-    /// One at a time. A failure, as with the iPhone locked, waits a little.
+    /// The route's squares by turn: the ones here, then a few wide ones, so that a finger on the map always finds
+    /// something to see, and then all the way ahead. The closest ones only when someone looks from there. Pure.
+    static func order(level: Int, first: [Int], counts: [Int]) -> [(level: Int, index: Int)] {
+        func some(_ level: Int, _ most: Int) -> [(level: Int, index: Int)] { (first[level]..<max(first[level], min(counts[level], first[level] + most))).map { (level, $0) } }
+        return some(level, 4) + some(1, 2) + some(2, 1) + ([level] + (0..<3).filter { $0 != level }).flatMap { some($0, ahead[$0]) }
+    }
+
+    /// A failure, as with the iPhone locked, waits a little.
     private func draw() {
-        guard !drawing, Date() >= retryAt, let wish, let next = next(wish) else { return }
-        drawing = true
+        draw(loose: true)
+        draw(loose: false)
+    }
+
+    private func draw(loose isLoose: Bool) {
+        guard !drawing.contains(isLoose), Date() >= retryAt[isLoose] ?? .distantPast, let wish, let next = next(wish, loose: isLoose) else { return }
+        drawing.insert(isLoose)
         Task { @MainActor [weak self] in
             guard let self else { return }
             let square = await self.snapshot(next.middle, span: self.strips[next.level].span, heading: next.heading, paint: wish.paint)
-            self.drawing = false
-            guard let square else { self.retryAt = Date() + 10; return }
+            self.drawing.remove(isLoose)
+            guard let square else { self.retryAt[isLoose] = Date() + (isLoose ? 2 : 10); return }
             self.squares[next.id] = square
-            if next.id & 0x3FF >= Self.firstLoose { self.loose[next.id >> 10] = next.id }
+            if isLoose { self.loose[next.id >> 10] = next.id }
+            self.ready?()
             self.draw()
         }
     }
@@ -189,18 +226,24 @@ final class RouteStreets {
         let points = hypot(b.x - a.x, b.y - a.y)
         guard points > 1 else { return nil }
         let span = side / points * 100
-        let fit = Self.fitting(shot.image, night: paint == .dark)
-        Self.note("square of \(Int(span)) m, \(fit?.count ?? 0) bytes, \(paint)")
+        let fit = Self.fitting(shot.image, tones: paint == .satellite ? [] : paint == .dark ? Self.nightTones : Self.dayTones)
+        Self.note("square of \(Int(span)) m, \(fit?.count ?? 0) bytes, \(Int(fit.flatMap(UIImage.init)?.size.width ?? 0)) pixels, \(paint)")
         return fit.map { Square(image: $0, middle: middle, span: span, heading: heading) }
     }
 
-    /// The best quality that fits in the link.
-    static func fitting(_ image: UIImage, night: Bool) -> Data? {
-        [0.6, 0.45, 0.3, 0.2, 0.1, 0.03].lazy.compactMap { plain(image, quality: $0, night: night) }.first { $0.count <= maxBytes }
+    typealias Tone = (mode: CGBlendMode, white: CGFloat)
+    /// Apple draws white streets on cream, and dark ones hardly lighter than the land: too little for a screen this small, or in the sun.
+    static let dayTones: [Tone] = [(.colorBurn, 0.45)]
+    static let nightTones: [Tone] = [(.colorDodge, 0.25), (.colorBurn, 0.8), (.colorDodge, 0.25), (.colorBurn, 0.7)]
+
+    /// The best quality that fits in the link. A satellite view is so full of detail that it only fits smaller: less sharp, but never missing.
+    static func fitting(_ image: UIImage, tones: [Tone]) -> Data? {
+        let ways: [(pixels: Int, quality: Double)] = [(pixels, 0.6), (pixels, 0.45), (pixels, 0.3), (pixels, 0.2), (352, 0.25), (352, 0.12), (264, 0.2), (264, 0.08), (176, 0.1), (120, 0.05)]
+        return ways.lazy.compactMap { plain(image, quality: $0.quality, tones: tones, pixels: $0.pixels) }.first { $0.count <= maxBytes }
     }
 
     /// The iPhone may draw at its own scale and add a colour profile: neither fits in the link.
-    static func plain(_ image: UIImage, quality: Double, night: Bool = false) -> Data? {
+    static func plain(_ image: UIImage, quality: Double, tones: [Tone] = [], pixels: Int = pixels) -> Data? {
         let format = UIGraphicsImageRendererFormat()
         format.scale = 1
         format.opaque = true
@@ -209,12 +252,10 @@ final class RouteStreets {
         return UIGraphicsImageRenderer(size: size, format: format).jpegData(withCompressionQuality: quality) { context in
             let all = CGRect(origin: .zero, size: size)
             image.draw(in: all)
-            guard night else { return }
-            // Apple's dark streets are hardly lighter than the land: too little for a screen this small
-            UIColor(white: 0.25, alpha: 1).setFill()
-            context.fill(all, blendMode: .colorDodge)
-            UIColor(white: 0.8, alpha: 1).setFill()
-            context.fill(all, blendMode: .colorBurn)
+            for tone in tones {
+                UIColor(white: tone.white, alpha: 1).setFill()
+                context.fill(all, blendMode: tone.mode)
+            }
         }
     }
 

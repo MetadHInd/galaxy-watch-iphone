@@ -43,6 +43,10 @@ class DataSourceAssembler {
     /** How the pending response must start: CommandID + NotificationUID (uint32 LE). */
     private var expectedHeader = ByteArray(0)
 
+    /** Something came for the pending response that cannot be its beginning. */
+    var missedStart = false
+        private set
+
     /** Bytes received for the pending response, header included. */
     private var responseBytes = 0
 
@@ -105,7 +109,11 @@ class DataSourceAssembler {
             Log.d(TAG, "Discarding unexpected data (${data.size} bytes)")
             buffer.reset()
             responseBytes = 0
-            if (!matchesHeader(data)) return null
+            if (!matchesHeader(data)) {
+                // A late response starts like one; the rest of a long one does not
+                if (data.isNotEmpty() && data[0] != expectedHeader[0]) missedStart = true
+                return null
+            }
         }
 
         responseBytes += data.size
@@ -223,6 +231,7 @@ class DataSourceAssembler {
 
     fun reset() {
         state = State.IDLE
+        missedStart = false
         buffer.reset()
         notificationUid = 0
         expectedHeader = ByteArray(0)

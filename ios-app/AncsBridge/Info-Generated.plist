@@ -37,12 +37,54 @@
 	<string>$(CURRENT_PROJECT_VERSION)</string>
 	<key>LSRequiresIPhoneOS</key>
 	<true/>
+	<key>CFBundleDocumentTypes</key>
+	<array>
+		<dict>
+			<key>CFBundleTypeName</key>
+			<string>Audio or picture for the watch</string>
+			<key>CFBundleTypeRole</key>
+			<string>Viewer</string>
+			<key>LSHandlerRank</key>
+			<string>Alternate</string>
+			<key>LSItemContentTypes</key>
+			<array>
+				<string>public.audio</string>
+				<string>public.image</string>
+				<string>com.wearos.ancsbridge.opus</string>
+			</array>
+		</dict>
+	</array>
+	<key>LSSupportsOpeningDocumentsInPlace</key>
+	<false/>
+	<key>UTImportedTypeDeclarations</key>
+	<array>
+		<dict>
+			<key>UTTypeIdentifier</key>
+			<string>com.wearos.ancsbridge.opus</string>
+			<key>UTTypeDescription</key>
+			<string>Opus audio</string>
+			<key>UTTypeConformsTo</key>
+			<array>
+				<string>public.audio</string>
+			</array>
+			<key>UTTypeTagSpecification</key>
+			<dict>
+				<key>public.filename-extension</key>
+				<array>
+					<string>opus</string>
+					<string>ogg</string>
+				</array>
+			</dict>
+		</dict>
+	</array>
 	<key>NSBluetoothAlwaysUsageDescription</key>
 	<string>WearBridge needs Bluetooth to connect to your watch and forward notifications.</string>
 	<key>NSBluetoothPeripheralUsageDescription</key>
 	<string>WearBridge needs Bluetooth to be discoverable by your watch.</string>
 	<key>NSContactsUsageDescription</key>
 	<string>Call your contacts from the watch and open the right chat when you reply from it.</string>
+	<key>NSAlarmKitUsageDescription</key>
+	<string>Ring this iPhone when the watch looks for it, even in Silent mode.</string>
 	<key>NSCalendarsFullAccessUsageDescription</key>
 	<string>Show your next events on the watch when you turn it on.</string>
 	<key>NSRemindersFullAccessUsageDescription</key>
@@ -52,7 +94,7 @@
 	<key>NSCameraUsageDescription</key>
 	<string>Capture photos and optional silent videos with your paired watch while the WearBridge camera preview is visible.</string>
 	<key>NSHealthShareUsageDescription</key>
-	<string>WearBridge shows activity trends, heart rate, sleep, workouts and routes it saved in Apple Health for your selected watch.</string>
+	<string>WearBridge shows activity trends, heart rate, sleep, workouts and routes it saved in Apple Health for your selected watch, and today's steps from your other devices.</string>
 	<key>NSHealthUpdateUsageDescription</key>
 	<string>WearBridge saves heart rate, steps, flights climbed, distance, sleep, workouts and available workout routes from your watch to Apple Health.</string>
 	<key>NSPhotoLibraryAddUsageDescription</key>

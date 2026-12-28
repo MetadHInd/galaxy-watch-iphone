@@ -50,14 +50,17 @@ class BLEViewModel: ObservableObject {
     // MARK: Opt-in local alerts
 
     @Published private(set) var disconnectAlerts = false
-    @Published private(set) var lowBatteryAlerts = false
+    @Published private(set) var lowBatteryAlerts = true
+    @Published private(set) var chargedAlerts = true
     /// User-facing note about alert permission or scheduling. Nil when nothing to report.
     @Published private(set) var alertMessage: String?
 
     private static let disconnectAlertsKey = "alerts.disconnect.enabled"
     private static let lowBatteryAlertsKey = "alerts.lowBattery.enabled"
+    private static let chargedAlertsKey = "alerts.charged.enabled"
     private static let disconnectNotificationID = "com.wearos.ancsbridge.alert.disconnect"
     private static let lowBatteryNotificationID = "com.wearos.ancsbridge.alert.lowBattery"
+    private static let chargedNotificationID = "com.wearos.ancsbridge.alert.charged"
     private static let disconnectGraceSeconds: TimeInterval = 60
     private static let deniedMessage = "Notifications are off for WearBridge. Allow them in iOS Settings to use alerts."
 
@@ -66,6 +69,8 @@ class BLEViewModel: ObservableObject {
     private var notificationRequests: [String: UUID] = [:]
     private var disconnectPermissionRequest = UUID()
     private var batteryPermissionRequest = UUID()
+    private var chargedPolicy = WatchChargedAlertPolicy()
+    private var chargedPermissionRequest = UUID()
     private var publishedWidget: BridgeWidgetSnapshot?
 
     private typealias Status = Activity<WatchStatusAttributes>
@@ -123,7 +128,9 @@ class BLEViewModel: ObservableObject {
     init() {
         let defaults = UserDefaults.standard
         disconnectAlerts = defaults.bool(forKey: Self.disconnectAlertsKey)
-        lowBatteryAlerts = defaults.bool(forKey: Self.lowBatteryAlertsKey)
+        // The battery ones are on until turned off, and stay silent without permission
+        lowBatteryAlerts = defaults.object(forKey: Self.lowBatteryAlertsKey) as? Bool ?? true
+        chargedAlerts = defaults.object(forKey: Self.chargedAlertsKey) as? Bool ?? true
 
         let health = peripheralManager.healthSyncManager
         Publishers.Merge3(peripheralManager.$isWatchSubscribed.map { _ in () },
@@ -195,6 +202,8 @@ class BLEViewModel: ObservableObject {
         peripheralManager.selectionChanged.sink { [weak self] in
             self?.cancelNotification(id: Self.disconnectNotificationID)
             self?.cancelNotification(id: Self.lowBatteryNotificationID)
+            self?.cancelNotification(id: Self.chargedNotificationID)
+            self?.chargedPolicy = WatchChargedAlertPolicy()
             self?.publishWidget(force: true)
         }.store(in: &cancellables)
 
@@ -203,6 +212,9 @@ class BLEViewModel: ObservableObject {
         // Keep the crossing state by installation across brief disconnects.
         health.$lastBatteryDate
             .sink { [weak self] date in self?.handleBatteryReading(date: date) }
+            .store(in: &cancellables)
+        peripheralManager.tools.$watchCharge
+            .sink { [weak self] charge in self?.handleCharge(charge) }
             .store(in: &cancellables)
     }
 
@@ -254,7 +266,36 @@ class BLEViewModel: ObservableObject {
         }
     }
 
+    func setChargedAlerts(_ enabled: Bool) {
+        let request = UUID()
+        chargedPermissionRequest = request
+        guard enabled else {
+            chargedAlerts = false
+            UserDefaults.standard.set(false, forKey: Self.chargedAlertsKey)
+            cancelNotification(id: Self.chargedNotificationID)
+            alertMessage = nil
+            return
+        }
+        requestAlertPermission { [weak self] granted in
+            guard let self, self.chargedPermissionRequest == request else { return }
+            self.chargedAlerts = granted
+            UserDefaults.standard.set(granted, forKey: Self.chargedAlertsKey)
+            self.alertMessage = granted ? nil : Self.deniedMessage
+        }
+    }
+
     // MARK: - Alert handling
+
+    private func handleCharge(_ charge: WatchCharge?) {
+        // Followed also while the alert is off, so turning it on does not tell of an old charge
+        guard let charge else { return }
+        let isDone = chargedPolicy.accept(charge, now: Date())
+        if charge.state == .idle { cancelNotification(id: Self.chargedNotificationID) }
+        guard isDone, chargedAlerts else { return }
+        cancelNotification(id: Self.lowBatteryNotificationID)
+        scheduleNotification(id: Self.chargedNotificationID, title: "Watch charged", body: "The watch battery is full.", delay: nil,
+                             isChosen: UserDefaults.standard.object(forKey: Self.chargedAlertsKey) != nil)
+    }
 
     private func handleSubscriptionChange(_ subscribed: Bool) {
         defer { wasWatchSubscribed = subscribed }
@@ -276,7 +317,8 @@ class BLEViewModel: ObservableObject {
             scheduleNotification(id: Self.lowBatteryNotificationID,
                                  title: "Watch battery low",
                                  body: "The watch battery is at \(percent)%.",
-                                 delay: nil)
+                                 delay: nil,
+                                 isChosen: UserDefaults.standard.object(forKey: Self.lowBatteryAlertsKey) != nil)
         }
     }
 
@@ -300,7 +342,8 @@ class BLEViewModel: ObservableObject {
     /// Schedules one notification under a WearBridge-only identifier. Replaces only
     /// a pending request with the same identifier. Content is generic: no health
     /// values beyond the battery percentage, no device names or notification text.
-    private func scheduleNotification(id: String, title: String, body: String, delay: TimeInterval?) {
+    /// Without permission it says so only for an alert the user turned on: `isChosen`.
+    private func scheduleNotification(id: String, title: String, body: String, delay: TimeInterval?, isChosen: Bool = true) {
         let center = UNUserNotificationCenter.current()
         let token = UUID()
         notificationRequests[id] = token
@@ -308,7 +351,7 @@ class BLEViewModel: ObservableObject {
             let settings = await center.notificationSettings()
             guard let self, self.notificationRequests[id] == token else { return }
             guard [.authorized, .provisional, .ephemeral].contains(settings.authorizationStatus) else {
-                self.alertMessage = Self.deniedMessage
+                if isChosen { self.alertMessage = Self.deniedMessage }
                 return
             }
             let content = UNMutableNotificationContent()

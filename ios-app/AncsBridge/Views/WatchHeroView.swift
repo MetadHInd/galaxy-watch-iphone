@@ -73,11 +73,12 @@ struct WatchCharge: Equatable {
     func text(now: Date) -> String? {
         switch state {
         case .idle: return nil
-        case .full: return "Fully charged"
+        case .full: return String(localized: "Fully charged")
         case .charging:
-            guard let fullAt else { return "Charging" }
+            guard let fullAt else { return String(localized: "Charging") }
             let minutes = max(1, Int((fullAt.timeIntervalSince(now) / 60).rounded(.up)))
-            return "Full in " + (minutes < 60 ? "\(minutes) min" : "\(minutes / 60) h \(minutes % 60) min")
+            let time = minutes < 60 ? "\(minutes) min" : "\(minutes / 60) h \(minutes % 60) min"
+            return String(localized: "Full in \(time)")
         }
     }
 }
@@ -130,15 +131,15 @@ struct WatchFigure: Identifiable, Equatable {
         value = Self.text(kind, reading.value, locale)
         let when = reading.at.map { Self.time($0, now: now, locale: locale, calendar: calendar) }
         detail = switch kind {
-        case .steps: "Steps today. " + (when.map { "Last record \($0)." } ?? "")
-        case .distance: "Walked today, without workouts. " + (when.map { "Last record \($0)." } ?? "")
-        case .sleep: "Asleep since midnight. " + (when.map { "Until \($0)." } ?? "")
-        case .heartRate: "Last measure" + (when.map { " \($0)." } ?? ".")
+        case .steps: String(localized: "Steps today. ") + (when.map { String(localized: "Last record \($0).") } ?? "")
+        case .distance: String(localized: "Walked today, without workouts. ") + (when.map { String(localized: "Last record \($0).") } ?? "")
+        case .sleep: String(localized: "Asleep since midnight. ") + (when.map { String(localized: "Until \($0).") } ?? "")
+        case .heartRate: String(localized: "Last measure") + (when.map { " \($0)." } ?? ".")
         case .battery:
-            (charge.map { "\($0). " } ?? "") + "Battery of the watch" + (when.map { ", read \($0)." } ?? ".")
-                + (reading.at.map { now.timeIntervalSince($0) > Self.oldBattery } == true ? " It may have changed." : "")
+            (charge.map { "\($0). " } ?? "") + String(localized: "Battery of the watch") + (when.map { String(localized: ", read \($0).") } ?? ".")
+                + (reading.at.map { now.timeIntervalSince($0) > Self.oldBattery } == true ? String(localized: " It may have changed.") : "")
         case .temperature:
-            "Warmth of the watch now, from its battery sensor. It is not your body temperature: this watch has no sensor for that."
+            String(localized: "Warmth of the watch now, from its battery sensor. It is not your body temperature: this watch has no sensor for that.")
         }
     }
 
@@ -160,9 +161,9 @@ struct WatchFigure: Identifiable, Equatable {
 
     private static func time(_ date: Date, now: Date, locale: Locale, calendar: Calendar) -> String {
         var style = Date.FormatStyle(date: .omitted, time: .shortened, locale: locale, calendar: calendar, timeZone: calendar.timeZone)
-        if calendar.isDate(date, inSameDayAs: now) { return "at " + date.formatted(style) }
+        if calendar.isDate(date, inSameDayAs: now) { return String(localized: "at \(date.formatted(style))") }
         style = style.month(.abbreviated).day()
-        return "on " + date.formatted(style)
+        return String(localized: "on \(date.formatted(style))")
     }
 
     /// For VoiceOver: a figure without data also says why.
@@ -183,20 +184,20 @@ struct WatchFigure: Identifiable, Equatable {
     }
 
     private static func reason(_ kind: Kind, _ readings: WatchReadings) -> String {
-        guard readings.hasWatch else { return "Pair your watch to see this." }
+        guard readings.hasWatch else { return String(localized: "Pair your watch to see this.") }
         guard let metric = kind.metric else {
-            return "On its way. The watch sends it each time it connects. Keep it near the iPhone."
+            return String(localized: "On its way. The watch sends it each time it connects. Keep it near the iPhone.")
         }
         switch readings.health {
-        case .loading: return "Reading Apple Health…"
-        case .failed: return "Apple Health could not be read. Unlock the iPhone and open this again."
-        case .ready where readings.unreadable.contains(metric): return "Apple Health could not be read. Check its permission."
+        case .loading: return String(localized: "Reading Apple Health…")
+        case .failed: return String(localized: "Apple Health could not be read. Unlock the iPhone and open this again.")
+        case .ready where readings.unreadable.contains(metric): return String(localized: "Apple Health could not be read. Check its permission.")
         case .ready: break
         }
         switch kind {
-        case .heartRate: return "Nothing measured in the last day. Wear the watch snug on your wrist and keep it near the iPhone."
-        case .sleep: return "No sleep measured since midnight. Wear the watch to bed."
-        default: return "Nothing measured today yet. Wear the watch, walk a little and keep it near the iPhone."
+        case .heartRate: return String(localized: "Nothing measured in the last day. Wear the watch snug on your wrist and keep it near the iPhone.")
+        case .sleep: return String(localized: "No sleep measured since midnight. Wear the watch to bed.")
+        default: return String(localized: "Nothing measured today yet. Wear the watch, walk a little and keep it near the iPhone.")
         }
     }
 }
@@ -204,12 +205,12 @@ struct WatchFigure: Identifiable, Equatable {
 extension WatchFigure.Kind {
     var title: String {
         switch self {
-        case .steps: "Steps"
-        case .heartRate: "Heart rate"
-        case .sleep: "Sleep"
-        case .distance: "Distance"
-        case .battery: "Battery"
-        case .temperature: "Watch temp"
+        case .steps: String(localized: "Steps")
+        case .heartRate: String(localized: "Heart rate")
+        case .sleep: String(localized: "Sleep")
+        case .distance: String(localized: "Distance")
+        case .battery: String(localized: "Battery")
+        case .temperature: String(localized: "Watch temp")
         }
     }
 
@@ -255,149 +256,6 @@ extension WatchFigure.Kind {
         case .battery: .alerts
         case .temperature: .watches
         }
-    }
-}
-
-// MARK: - Watercolor
-
-/// Repeatable random numbers: the same stain every time.
-struct SeededGenerator: RandomNumberGenerator {
-    private var state: UInt64
-    init(seed: UInt64) { state = seed }
-
-    mutating func next() -> UInt64 {
-        state &+= 0x9E37_79B9_7F4A_7C15
-        var z = state
-        z = (z ^ (z >> 30)) &* 0xBF58_476D_1CE4_E5B9
-        z = (z ^ (z >> 27)) &* 0x94D0_49BB_1331_11EB
-        return z ^ (z >> 31)
-    }
-}
-
-/// A stain of paint in a square of side 1. Pure.
-struct Blot: Equatable {
-    struct Drop: Equatable {
-        var center: CGPoint
-        var radius: Double
-    }
-
-    private struct Wave {
-        let count, start, height: Double
-    }
-
-    static let washes = 5
-    /// Blur of the wet edge, as a part of the side.
-    static let bleed = 0.02
-    /// The text goes inside this circle, which every wash covers.
-    static let core = 0.33
-
-    let layers: [[CGPoint]]
-    let drops: [Drop]
-
-    init(seed: UInt64, points: Int = 56) {
-        var random = SeededGenerator(seed: seed)
-        // The same slow waves for every layer, plus a little of its own: washes that almost match
-        func waves(_ counts: ClosedRange<Int>, _ height: ClosedRange<Double>) -> [Wave] {
-            var all: [Wave] = []
-            for count in counts {
-                let start = Double.random(in: 0...(2 * Double.pi), using: &random)
-                all.append(Wave(count: Double(count), start: start, height: Double.random(in: height, using: &random)))
-            }
-            return all
-        }
-        let shared = waves(2...5, 0.006...0.02)
-        layers = (0..<Self.washes).map { _ in
-            let layer = shared + waves(3...8, 0.001...0.007)
-            let base = Double.random(in: 0.405...0.42, using: &random)
-            return (0..<points).map { index in
-                let angle = Double(index) / Double(points) * 2 * .pi
-                var wave = 0.0
-                for one in layer { wave += one.height * sin(one.count * angle + one.start) }
-                let radius = min(max(base + wave, Self.core + 0.01), 0.5 - 2 * Self.bleed)
-                return CGPoint(x: 0.5 + radius * cos(angle), y: 0.5 + radius * sin(angle))
-            }
-        }
-        drops = (0..<4).map { _ in
-            let angle = Double.random(in: 0...(2 * .pi), using: &random), radius = Double.random(in: 0.006...0.016, using: &random)
-            return Drop(center: CGPoint(x: 0.5 + 0.475 * cos(angle), y: 0.5 + 0.475 * sin(angle)), radius: radius)
-        }
-    }
-
-    static func path(_ points: [CGPoint], side: Double) -> Path {
-        func at(_ index: Int) -> CGPoint {
-            let point = points[index % points.count]
-            return CGPoint(x: point.x * side, y: point.y * side)
-        }
-        func middle(_ a: CGPoint, _ b: CGPoint) -> CGPoint { CGPoint(x: (a.x + b.x) / 2, y: (a.y + b.y) / 2) }
-        var path = Path()
-        path.move(to: middle(at(0), at(1)))
-        for index in 1...points.count { path.addQuadCurve(to: middle(at(index), at(index + 1)), control: at(index)) }
-        path.closeSubpath()
-        return path
-    }
-}
-
-/// How strong the paint is, kept low enough for the text on it. Pure.
-enum Wash {
-    static func strength(dark: Bool) -> Double { dark ? 0.11 : 0.17 }
-
-    /// Where all the washes meet over the page, one channel at a time: multiply on white, screen on dark.
-    static func deepest(_ rgb: UInt32, dark: Bool) -> [Double] {
-        return [16, 8, 0].map { shift in
-            let paper = Double(Palette.page.hex(dark: dark) >> UInt32(shift) & 0xFF) / 255
-            let pigment = Double(rgb >> UInt32(shift) & 0xFF) / 255
-            return (0..<(Blot.washes + 1)).reduce(paper) { color, _ in
-                let mixed = dark ? color + pigment - color * pigment : color * pigment
-                return color + (mixed - color) * strength(dark: dark)
-            }
-        }
-    }
-
-    static func contrast(_ a: [Double], _ b: [Double]) -> Double {
-        func light(_ color: [Double]) -> Double {
-            let linear = color.map { $0 <= 0.04045 ? $0 / 12.92 : pow(($0 + 0.055) / 1.055, 2.4) }
-            return 0.2126 * linear[0] + 0.7152 * linear[1] + 0.0722 * linear[2]
-        }
-        let (first, second) = (light(a), light(b))
-        return (max(first, second) + 0.05) / (min(first, second) + 0.05)
-    }
-}
-
-struct BlotView: View {
-    let blot: Blot
-    let color: Color
-    @Environment(\.colorScheme) private var scheme
-
-    init(seed: UInt64, color: Color) {
-        blot = Blot(seed: seed)
-        self.color = color
-    }
-
-    var body: some View {
-        let dark = scheme == .dark
-        Canvas { context, size in
-            let side = min(size.width, size.height), strength = Wash.strength(dark: dark)
-            context.blendMode = dark ? .screen : .multiply
-            // Wet paint running into the paper
-            context.drawLayer { wet in
-                wet.addFilter(.blur(radius: side * Blot.bleed))
-                wet.fill(Blot.path(blot.layers[0], side: side), with: .color(color.opacity(strength)))
-            }
-            for (index, layer) in blot.layers.enumerated() {
-                let path = Blot.path(layer, side: side)
-                context.fill(path, with: .color(color.opacity(strength)))
-                // Pigment gathers where the water dries, more on some washes than others
-                context.stroke(path, with: .color(color.opacity(index.isMultiple(of: 2) ? 0.35 : 0.16)),
-                               lineWidth: side * (index.isMultiple(of: 2) ? 0.008 : 0.016))
-            }
-            for drop in blot.drops {
-                let radius = drop.radius * side
-                context.fill(Path(ellipseIn: CGRect(x: drop.center.x * side - radius, y: drop.center.y * side - radius,
-                                                    width: radius * 2, height: radius * 2)), with: .color(color.opacity(0.4)))
-            }
-        }
-        .aspectRatio(1, contentMode: .fit)
-        .accessibilityHidden(true)
     }
 }
 
@@ -544,10 +402,14 @@ struct WatchHeroView: View {
 
     private var connection: some View {
         VStack(spacing: 8) {
-            Text(directory.selected?.title ?? "No watch yet").font(.title2.bold())
+            Text(directory.selected?.title ?? String(localized: "No watch yet")).font(.title.bold())
             Label(state.headline, systemImage: state.symbol)
-                .font(.headline)
+                .font(.subheadline.weight(.semibold))
                 .foregroundStyle(state == .connected ? Hue.green.accent : Color.primary)
+                .contentTransition(.symbolEffect(.replace))
+                .padding(.horizontal, 14).padding(.vertical, 8)
+                .background(Color.card, in: Capsule())
+                .overlay(Capsule().strokeBorder((state == .connected ? Hue.green.accent : Color.primary).opacity(0.18)))
             Label(phoneText, systemImage: "iphone")
                 .font(.subheadline).foregroundStyle(Color.quiet)
             if let advice = state.advice { Text(advice).font(.subheadline).foregroundStyle(Color.quiet) }
@@ -566,8 +428,8 @@ struct WatchHeroView: View {
     }
 
     private var phoneText: String {
-        guard let phoneLevel else { return "iPhone battery unknown" }
-        return "iPhone \(Int((phoneLevel * 100).rounded()))%" + (phoneCharging ? ", charging" : "")
+        guard let phoneLevel else { return String(localized: "iPhone battery unknown") }
+        return "iPhone \(Int((phoneLevel * 100).rounded()))%" + (phoneCharging ? String(localized: ", charging") : "")
     }
 
     // MARK: Watch and stains
@@ -600,7 +462,7 @@ struct WatchHeroView: View {
     private func stain(_ figure: WatchFigure, side: Double) -> some View {
         Button { choose(figure.kind) } label: {
             ZStack {
-                BlotView(seed: UInt64(figure.id) + 11, color: Color(hex: figure.kind.pigment))
+                BlotView(seed: UInt64(figure.id) + 11, pigment: figure.kind.pigment)
                 VStack(spacing: 1) {
                     Image(systemName: figure.kind.image).font(.subheadline)
                     Text(figure.value).font(.headline.monospacedDigit()).contentTransition(.numericText())
@@ -628,7 +490,7 @@ struct WatchHeroView: View {
             .foregroundStyle(Color.primary)
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding()
-            .background(Color(hex: figure.kind.pigment).opacity(0.14), in: RoundedRectangle(cornerRadius: 20))
+            .background(Color(hex: figure.kind.pigment).opacity(0.14), in: RoundedRectangle(cornerRadius: CardShape.radius, style: .continuous))
         }
         .buttonStyle(.plain)
         .modifier(FigureVoice(figure: figure, chosen: chosen == figure.kind))
@@ -653,7 +515,7 @@ struct WatchHeroView: View {
         }
         .foregroundStyle(Color.primary)
         .padding()
-        .background(Color(hex: figure.kind.pigment).opacity(0.14), in: RoundedRectangle(cornerRadius: 20))
+        .background(Color(hex: figure.kind.pigment).opacity(0.14), in: RoundedRectangle(cornerRadius: CardShape.radius, style: .continuous))
         .transition(still ? AnyTransition.opacity : AnyTransition.scale(scale: 0.9, anchor: .top).combined(with: .opacity))
     }
 

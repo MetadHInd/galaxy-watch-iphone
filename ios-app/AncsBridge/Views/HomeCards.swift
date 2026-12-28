@@ -38,25 +38,25 @@ enum SetupStep: String, CaseIterable, Identifiable {
 
     var title: String {
         switch self {
-        case .pair: "Pair your watch"
-        case .confirm: "Confirm your watch"
-        case .health: "Allow Apple Health"
-        case .notifications: "Allow notifications"
-        case .camera: "Allow camera and photos"
-        case .tools: "Turn on camera remote and find"
-        case .contacts: "Share your contacts"
+        case .pair: String(localized: "Pair your watch")
+        case .confirm: String(localized: "Confirm your watch")
+        case .health: String(localized: "Allow Apple Health")
+        case .notifications: String(localized: "Allow notifications")
+        case .camera: String(localized: "Allow camera and photos")
+        case .tools: String(localized: "Turn on camera remote and find")
+        case .contacts: String(localized: "Share your contacts")
         }
     }
 
     var detail: String {
         switch self {
-        case .pair: "Open WearBridge on the watch and tap Pair"
-        case .confirm: "Compare the code on both screens"
-        case .health: "To save steps, heart rate and sleep"
-        case .notifications: "To send the replies you write on the watch"
-        case .camera: "To take photos from the watch"
-        case .tools: "To use them from the watch"
-        case .contacts: "To call anyone from the watch"
+        case .pair: String(localized: "Open WearBridge on the watch and tap Pair")
+        case .confirm: String(localized: "Compare the code on both screens")
+        case .health: String(localized: "To save steps, heart rate and sleep")
+        case .notifications: String(localized: "To send the replies you write on the watch")
+        case .camera: String(localized: "To take photos from the watch")
+        case .tools: String(localized: "To use them from the watch")
+        case .contacts: String(localized: "To call anyone from the watch")
         }
     }
 }
@@ -123,7 +123,7 @@ struct SetupCard: View {
         Group {
             if let code = tools.pendingCode {
                 VStack(alignment: .leading, spacing: 12) {
-                    Label("Is this your watch?", systemImage: "applewatch").font(.headline)
+                    CardTitle(text: "Is this your watch?", image: "applewatch", hue: .blue)
                     Text("On the watch, open More, Tools. Check that it shows the same code:")
                     Text(code).font(.system(.title, design: .monospaced).bold())
                     HStack {
@@ -134,7 +134,7 @@ struct SetupCard: View {
                 .homeCard()
             } else if !missing.isEmpty {
                 VStack(alignment: .leading, spacing: 12) {
-                    Text("Finish setting up").font(.headline)
+                    CardTitle(text: "Finish setting up", image: "checklist", hue: .amber)
                     ForEach(missing) { step in
                         Label {
                             VStack(alignment: .leading) {
@@ -211,45 +211,45 @@ enum HomeFunction: String, CaseIterable, Identifiable {
 
     var title: String {
         switch self {
-        case .findWatch: "Find my watch"
-        case .camera: "Camera remote"
-        case .contacts: "Contacts"
-        case .weather: "Weather"
-        case .calendar: "Calendar"
-        case .health: "Health"
-        case .workouts: "Workouts"
-        case .callReplies: "Call replies"
-        case .watchApps: "Open on watch"
-        case .liveCalls: "Call status"
-        case .alerts: "Watch alerts"
-        case .watchAccess: "Watch access"
-        case .watches: "My watches"
-        case .permissions: "Permissions"
-        case .history: "Connection history"
-        case .help: "How it works"
-        case .about: "About"
+        case .findWatch: String(localized: "Find my watch")
+        case .camera: String(localized: "Camera remote")
+        case .contacts: String(localized: "Contacts")
+        case .weather: String(localized: "Weather")
+        case .calendar: String(localized: "Calendar")
+        case .health: String(localized: "Health")
+        case .workouts: String(localized: "Workouts")
+        case .callReplies: String(localized: "Call replies")
+        case .watchApps: String(localized: "Open on watch")
+        case .liveCalls: String(localized: "Call status")
+        case .alerts: String(localized: "Watch alerts")
+        case .watchAccess: String(localized: "Watch access")
+        case .watches: String(localized: "My watches")
+        case .permissions: String(localized: "Permissions")
+        case .history: String(localized: "Connection history")
+        case .help: String(localized: "How it works")
+        case .about: String(localized: "About")
         }
     }
 
     var purpose: String {
         switch self {
-        case .findWatch: "Make it ring"
-        case .camera: "Shoot from your wrist"
-        case .contacts: "Call anyone from the watch"
-        case .weather: "See it on the watch"
-        case .calendar: "Your next events on the watch"
-        case .health: "Steps, heart, sleep, goals"
-        case .workouts: "Each one with its map, in Health"
-        case .callReplies: "Texts for calls you decline"
-        case .watchApps: "Launch its apps and links"
-        case .liveCalls: "Show when a call is answered"
-        case .alerts: "Low battery or disconnected"
-        case .watchAccess: "Pairing code and what it can use"
-        case .watches: "Add, switch or rename"
-        case .permissions: "What this iPhone allows"
-        case .history: "Recent connections and drops"
-        case .help: "What happens behind"
-        case .about: "Features and devices"
+        case .findWatch: String(localized: "Make it ring")
+        case .camera: String(localized: "Shoot from your wrist")
+        case .contacts: String(localized: "Call anyone from the watch")
+        case .weather: String(localized: "See it on the watch")
+        case .calendar: String(localized: "Your next events on the watch")
+        case .health: String(localized: "Steps, heart, sleep, goals")
+        case .workouts: String(localized: "Each one with its map, in Health")
+        case .callReplies: String(localized: "Texts for calls you decline")
+        case .watchApps: String(localized: "Launch its apps and links")
+        case .liveCalls: String(localized: "Show when a call is answered")
+        case .alerts: String(localized: "Low battery or disconnected")
+        case .watchAccess: String(localized: "Pairing code and what it can use")
+        case .watches: String(localized: "Add, switch or rename")
+        case .permissions: String(localized: "What this iPhone allows")
+        case .history: String(localized: "Recent connections and drops")
+        case .help: String(localized: "What happens behind")
+        case .about: String(localized: "Features and devices")
         }
     }
 
@@ -298,6 +298,23 @@ enum HomeFunction: String, CaseIterable, Identifiable {
         }
     }
 
+    /// What is painted on its tile. The same idea as on the watch.
+    var motif: Motif {
+        switch self {
+        case .findWatch, .watches: .ripples
+        case .camera: .shutter
+        case .contacts, .about: .branch
+        case .weather: .sun
+        case .health: .pulse
+        case .calendar: .days
+        case .workouts, .watchAccess: .trail
+        case .callReplies, .help: .bubbles
+        case .watchApps, .permissions: .dabs
+        case .liveCalls, .alerts: .signal
+        case .history: .rings
+        }
+    }
+
     /// Without decimals, in the unit of the region.
     static func degrees(_ celsius: Double, locale: Locale = .current) -> String {
         Measurement(value: celsius, unit: UnitTemperature.celsius)
@@ -317,13 +334,13 @@ struct FunctionTiles: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text("What do you want to do?").font(.title3.bold()).accessibilityAddTraits(.isHeader)
+            SectionTitle("What do you want to do?")
             LazyVGrid(columns: columns, spacing: 12) {
                 ForEach(HomeFunction.daily) { function in
                     Button { run(function) } label: { big(function) }.buttonStyle(TileStyle())
                 }
             }
-            Text("Set it up your way").font(.title3.bold()).padding(.top, 8).accessibilityAddTraits(.isHeader)
+            SectionTitle("Set it up your way", hue: .coral).padding(.top, 12)
             LazyVGrid(columns: columns, spacing: 12) {
                 ForEach(HomeFunction.setup) { function in
                     Button { run(function) } label: { small(function) }.buttonStyle(TileStyle())
@@ -336,7 +353,7 @@ struct FunctionTiles: View {
     private var ringing: Bool { tools.findingWatch || tools.ringing }
 
     private func title(_ function: HomeFunction) -> String {
-        function == .findWatch && ringing ? "Stop ringing" : function.title
+        function == .findWatch && ringing ? String(localized: "Stop ringing") : function.title
     }
 
     private func purpose(_ function: HomeFunction) -> String {
@@ -357,7 +374,9 @@ struct FunctionTiles: View {
 
     private func big(_ function: HomeFunction) -> some View {
         VStack(alignment: .leading, spacing: 6) {
-            Image(systemName: image(function)).font(.title2)
+            Image(systemName: image(function)).font(.title2.weight(.semibold))
+                .frame(minHeight: 30, alignment: .top)
+                .contentTransition(.symbolEffect(.replace))
                 .accessibilityHidden(true)
             Spacer(minLength: 4)
             Text(title(function)).font(.headline)
@@ -366,17 +385,16 @@ struct FunctionTiles: View {
         .foregroundStyle(Color.onTint)
         .multilineTextAlignment(.leading)
         .frame(maxWidth: .infinity, minHeight: 104, maxHeight: .infinity, alignment: .topLeading)
-        .padding(14)
-        .background(function.hue.fill, in: RoundedRectangle(cornerRadius: 20))
+        .padding(16)
+        .background { SceneView(motif: function.motif, hue: function.hue) }
+        .background(function.hue.fill)
+        .clipShape(RoundedRectangle(cornerRadius: CardShape.radius, style: .continuous))
         .accessibilityElement(children: .combine)
     }
 
     private func small(_ function: HomeFunction) -> some View {
         HStack(alignment: .top, spacing: 10) {
-            Image(systemName: function.image).font(.subheadline).foregroundStyle(Color.onTint)
-                .frame(width: 34, height: 34)
-                .background(function.hue.fill, in: RoundedRectangle(cornerRadius: 10))
-                .accessibilityHidden(true)
+            IconBadge(image: function.image, hue: function.hue)
             VStack(alignment: .leading, spacing: 2) {
                 Text(function.title).font(.subheadline.weight(.semibold)).foregroundStyle(Color.primary)
                 Text(function.purpose).font(.caption).foregroundStyle(Color.quiet)
@@ -384,8 +402,8 @@ struct FunctionTiles: View {
             .multilineTextAlignment(.leading)
         }
         .frame(maxWidth: .infinity, minHeight: 52, maxHeight: .infinity, alignment: .topLeading)
-        .padding(12)
-        .background(Color.card, in: RoundedRectangle(cornerRadius: 16))
+        .padding(14)
+        .cardSurface()
         .accessibilityElement(children: .combine)
     }
 }
@@ -409,11 +427,11 @@ struct AppScreenView: View {
     var body: some View {
         switch screen {
         case .weather: WeatherView(tools: manager.tools).page()
-        case .calendar: AgendaView(tools: manager.tools).page()
+        case .calendar: AgendaView(tools: manager.tools)
         case .callReplies: QuickReplySettingsView()
         case .watchApps: TriggersView()
-        case .liveCalls: PageList { Section { LiveCallToggle() } }.navigationTitle("Call status")
-        case .alerts: PageList { WatchAlertsSection() }.navigationTitle("Watch alerts")
+        case .liveCalls: PageList { BannerSection(function: .liveCalls); Section { LiveCallToggle() } }.navigationTitle("Call status")
+        case .alerts: PageList { BannerSection(function: .alerts); WatchAlertsSection() }.navigationTitle("Watch alerts")
         case .watches: WatchManagementView(manager: manager)
         case .permissions: PermissionOverview(manager: manager, health: manager.healthSyncManager)
         case .history: ConnectionHistoryView(history: manager.history)
@@ -427,7 +445,7 @@ struct AppScreenView: View {
 struct WatchAbilitiesCard: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
-            Text("On your watch, by itself").font(.title3.bold()).accessibilityAddTraits(.isHeader)
+            SectionTitle("On your watch, by itself", hue: .sky)
             line("bell.fill", .blue, "Notifications", "They arrive on their own.")
             line("arrowshape.turn.up.left.fill", .indigo, "Reply", "On Messages or WhatsApp tap Reply and speak. Then tap the alert here to send it.")
             line("phone.fill", .green, "Calls", "Answer, decline or call a contact.")
@@ -437,22 +455,14 @@ struct WatchAbilitiesCard: View {
         .homeCard()
     }
 
-    private func line(_ image: String, _ hue: Hue, _ title: String, _ detail: String) -> some View {
-        HStack(alignment: .firstTextBaseline, spacing: 14) {
-            Image(systemName: image).foregroundStyle(hue.accent).frame(width: 28).accessibilityHidden(true)
+    private func line(_ image: String, _ hue: Hue, _ title: LocalizedStringKey, _ detail: LocalizedStringKey) -> some View {
+        HStack(alignment: .top, spacing: 14) {
+            IconBadge(image: image, hue: hue)
             VStack(alignment: .leading, spacing: 2) {
                 Text(title).font(.subheadline.weight(.semibold))
                 Text(detail).font(.footnote).foregroundStyle(Color.quiet)
             }
         }
         .accessibilityElement(children: .combine)
-    }
-}
-
-extension View {
-    func homeCard() -> some View {
-        frame(maxWidth: .infinity, alignment: .leading)
-            .padding()
-            .background(Color.card, in: RoundedRectangle(cornerRadius: 16))
     }
 }

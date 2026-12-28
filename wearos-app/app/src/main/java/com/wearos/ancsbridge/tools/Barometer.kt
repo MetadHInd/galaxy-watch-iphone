@@ -5,6 +5,9 @@ import android.hardware.Sensor
 import android.hardware.SensorEvent
 import android.hardware.SensorEventListener
 import android.hardware.SensorManager
+import android.os.Handler
+import android.os.Looper
+import android.os.PowerManager
 
 /** The watch's pressure sensor, on only while someone looks. */
 class Barometer(context: Context) {
@@ -31,8 +34,24 @@ class Barometer(context: Context) {
         }.also { manager?.registerListener(it, sensor, SensorManager.SENSOR_DELAY_NORMAL) }
     }
 
+    /** One reading of two seconds, with the watch kept awake only for it. Nothing when it does not answer. */
+    fun once(context: Context, read: (Double) -> Unit) {
+        if (!present) return
+        val awake = context.getSystemService(PowerManager::class.java)
+            ?.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "wearbridge:barometer")?.apply { acquire(2 * ONCE_MS) }
+        var last: Double? = null
+        start { last = it }
+        Handler(Looper.getMainLooper()).postDelayed({
+            stop()
+            last?.let(read)
+            if (awake?.isHeld == true) awake.release()
+        }, ONCE_MS)
+    }
+
     fun stop() {
         listener?.let { manager?.unregisterListener(it) }
         listener = null
     }
+
+    private companion object { const val ONCE_MS = 2_000L }
 }

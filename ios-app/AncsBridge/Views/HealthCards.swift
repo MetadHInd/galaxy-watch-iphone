@@ -1,4 +1,5 @@
 import Charts
+import HealthKit
 import SwiftUI
 
 // MARK: - How each figure looks
@@ -28,9 +29,9 @@ extension HistoryMetric {
 
     var short: String {
         switch self {
-        case .flights: "Floors"
-        case .meters: "Distance"
-        case .sleep: "Sleep"
+        case .flights: String(localized: "Floors")
+        case .meters: String(localized: "Distance")
+        case .sleep: String(localized: "Sleep")
         default: label
         }
     }
@@ -47,8 +48,8 @@ extension HistoryMetric {
     /// With its unit, for a sentence.
     func written(_ value: Double) -> String {
         switch self {
-        case .steps: format(value) + " steps"
-        case .flights: format(value) + " floors"
+        case .steps: String(localized: "\(format(value)) steps")
+        case .flights: String(localized: "\(format(value)) floors")
         default: format(value)
         }
     }
@@ -57,11 +58,11 @@ extension HistoryMetric {
 extension SleepStage {
     var title: String {
         switch self {
-        case .deep: "Deep"
-        case .core: "Core"
+        case .deep: String(localized: "Deep")
+        case .core: String(localized: "Core")
         case .rem: "REM"
-        case .asleep: "Asleep"
-        case .awake: "Awake"
+        case .asleep: String(localized: "Asleep")
+        case .awake: String(localized: "Awake")
         }
     }
 
@@ -93,9 +94,12 @@ struct CardTitle: View {
     let hue: Hue
 
     var body: some View {
-        Label { Text(text) } icon: { Image(systemName: image).foregroundStyle(hue.accent) }
-            .font(.headline)
-            .accessibilityAddTraits(.isHeader)
+        HStack(spacing: 10) {
+            IconBadge(image: image, hue: hue)
+            Text(LocalizedStringKey(text)).font(.headline)
+        }
+        .accessibilityElement(children: .combine)
+        .accessibilityAddTraits(.isHeader)
     }
 }
 
@@ -113,7 +117,7 @@ private struct GoalRing<Content: View>: View {
     var body: some View {
         let line = side * 0.05, part = shown || still ? progress ?? 0 : 0
         ZStack {
-            BlotView(seed: UInt64(HistoryMetric.allCases.firstIndex(of: metric) ?? 0) + 40, color: Color(hex: metric.hue.pigment))
+            BlotView(seed: UInt64(HistoryMetric.allCases.firstIndex(of: metric) ?? 0) + 40, pigment: metric.hue.pigment)
                 .padding(line * 1.6)
             Circle().stroke(Color(hex: metric.hue.pigment).opacity(0.2), lineWidth: line).padding(line / 2)
             Circle().trim(from: 0, to: part)
@@ -154,7 +158,7 @@ struct TodayCard: View {
             Button {
                 withAnimation(still ? nil : .snappy) { editing.toggle() }
             } label: {
-                Label(editing ? "Done" : hasGoals ? "Change goals" : "Set your goals", systemImage: editing ? "checkmark" : "target")
+                Label(editing ? String(localized: "Done") : hasGoals ? String(localized: "Change goals") : String(localized: "Set your goals"), systemImage: editing ? "checkmark" : "target")
                     .frame(minHeight: 32)
             }
             .buttonStyle(.bordered).buttonBorderShape(.capsule).tint(Hue.green.accent)
@@ -178,7 +182,7 @@ struct TodayCard: View {
         let value = data.today[metric], target = goal(metric)
         let unreadable = data.unavailable.contains(metric) && value == nil
         let progress = DailyGoal.progress(value, goal: target)
-        let amount = unreadable ? "Locked" : metric.format(value ?? 0)
+        let amount = unreadable ? String(localized: "Locked") : metric.format(value ?? 0)
         let big = metric == .steps
         return VStack(spacing: 4) {
             GoalRing(metric: metric, progress: progress, side: side) {
@@ -188,7 +192,7 @@ struct TodayCard: View {
                         Text(amount)
                             .font(.system(big ? .largeTitle : .headline, design: .rounded).bold().monospacedDigit())
                             .contentTransition(.numericText())
-                        if big { Text(target.map { "of \(metric.format(Double($0)))" } ?? "steps today").font(.subheadline) }
+                        if big { Text(target.map { String(localized: "of \(metric.format(Double($0)))") } ?? String(localized: "steps today")).font(.subheadline) }
                     }
                 }
                 .lineLimit(1).minimumScaleFactor(0.5)
@@ -203,8 +207,54 @@ struct TodayCard: View {
         }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("\(metric.short) today")
-        .accessibilityValue((unreadable ? "Apple Health could not be read" : metric.format(value ?? 0))
-            + (target.map { ", \(Int((progress ?? 0) * 100)) percent of your goal of \(metric.format(Double($0)))" } ?? ", no goal set"))
+        .accessibilityValue((unreadable ? String(localized: "Apple Health could not be read") : metric.format(value ?? 0))
+            + (target.map { String(localized: ", \(Int((progress ?? 0) * 100)) percent of your goal of \(metric.format(Double($0)))") } ?? String(localized: ", no goal set")))
+    }
+}
+
+/// All of today's steps, whoever counted them. Asks before reading what other devices saved.
+struct StepSourcesCard: View {
+    /// Changes when the figures above were read again.
+    let updated: Date
+    @State private var steps: DaySteps?
+    @State private var asks = false
+    private let store = HKHealthStore()
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            CardTitle(text: "All your steps", image: HistoryMetric.steps.image, hue: .green)
+            if asks {
+                Text("The ring counts only what the watch saw. With your permission, this adds the steps of your iPhone.").font(.subheadline)
+                Button {
+                    Task { await DayStepsReader.ask(store); await read() }
+                } label: { Text("Add my iPhone’s steps").frame(maxWidth: .infinity) }
+                    .buttonStyle(.borderedProminent).tint(Color.action).controlSize(.large)
+            } else if let steps {
+                Text(steps.total.formatted()).font(.system(.largeTitle, design: .rounded).bold().monospacedDigit())
+                    .accessibilityLabel("\(steps.total) steps today in Apple Health")
+                line(String(localized: "Watch"), "applewatch", steps.watch)
+                line("iPhone", "iphone", steps.phone)
+                if steps.others > 0 { line(String(localized: "Other apps"), "app.badge", steps.others) }
+                Text(steps.phone == 0
+                     ? String(localized: "No iPhone steps. If you carried it, allow Steps in the Health app: your picture, Apps, WearBridge.")
+                     : String(localized: "Each one counts only while you carry it. Apple Health joins them and counts a walk with both only once."))
+                    .font(.footnote).foregroundStyle(Color.quiet)
+            } else {
+                Text("Unlock your iPhone to read them.").font(.subheadline).foregroundStyle(Color.quiet)
+            }
+        }
+        .homeCard()
+        .task(id: updated) { await read() }
+    }
+
+    private func read() async {
+        asks = await DayStepsReader.needsAsking(store)
+        steps = asks ? nil : await DayStepsReader.today(store)
+    }
+
+    private func line(_ name: String, _ image: String, _ count: Int) -> some View {
+        LabeledContent { Text(count.formatted()).monospacedDigit() } label: { Label(name, systemImage: image) }
+            .font(.subheadline).accessibilityElement(children: .combine)
     }
 }
 
@@ -239,9 +289,9 @@ struct GoalEditor: View {
 
     private func name(_ metric: HistoryMetric) -> String {
         switch metric {
-        case .meters: "Distance, in meters"
-        case .flights: "Floors"
-        default: "Steps"
+        case .meters: String(localized: "Distance, in meters")
+        case .flights: String(localized: "Floors")
+        default: String(localized: "Steps")
         }
     }
 
@@ -290,7 +340,7 @@ struct GoalEditor: View {
                 .background(metric.hue.fill, in: RoundedRectangle(cornerRadius: 12))
         }
         .buttonStyle(.plain)
-        .accessibilityLabel("\(up ? "Raise" : "Lower") the goal of \(metric.short.lowercased())")
+        .accessibilityLabel(up ? "Raise the goal of \(metric.short.lowercased())" : "Lower the goal of \(metric.short.lowercased())" as LocalizedStringKey)
     }
 
     /// A number that cannot be a goal stays on screen with its reason, and nothing changes.
@@ -327,7 +377,7 @@ struct HeartCard: View {
                 }
             } else {
                 let unreadable = data.unavailable.contains(.heartRate)
-                Text(unreadable ? "Locked" : HistoryMetric.heartRate.format(0))
+                Text(unreadable ? String(localized: "Locked") : HistoryMetric.heartRate.format(0))
                     .font(.system(.largeTitle, design: .rounded).bold())
                 Text(HistoryMetric.heartRate.advice(unavailable: unreadable)).font(.subheadline).foregroundStyle(Color.quiet)
             }
@@ -338,9 +388,9 @@ struct HeartCard: View {
     private func caption(_ line: HeartLine, picked: HeartLine.Point?) -> String {
         let beats = HistoryMetric.heartRate
         if let picked {
-            return "Around \(picked.at.formatted(date: .omitted, time: .shortened)): \(beats.format(picked.bpm)) on average"
+            return String(localized: "Around \(picked.at.formatted(date: .omitted, time: .shortened)): \(beats.format(picked.bpm)) on average")
         }
-        return "Last 24 hours: from \(beats.format(line.low)) to \(beats.format(line.high)). Tap the line to read it."
+        return String(localized: "Last 24 hours: from \(beats.format(line.low)) to \(beats.format(line.high)). Tap the line to read it.")
     }
 
     private func chart(_ line: HeartLine, picked: HeartLine.Point?) -> some View {
@@ -396,15 +446,20 @@ struct SleepCard: View {
                         .accessibilityElement(children: .combine)
                     }
                 }
+                Text(night.wakes == 0 ? "No wake-ups measured" : night.wakes == 1 ? "Woke up once" : "Woke up \(night.wakes) times" as LocalizedStringKey).font(.subheadline)
+                if let pulse = data.nightPulse {
+                    let beats = HistoryMetric.heartRate
+                    Text("Heart rate asleep: \(beats.format(pulse.average)) on average, \(beats.format(pulse.low)) at the lowest").font(.subheadline)
+                }
                 if night.time(in: .asleep) > 0 {
-                    Text("“Asleep” is sleep whose stage the watch did not measure.").font(.footnote).foregroundStyle(Color.quiet)
+                    Text("“Asleep” has no stages: Samsung works them out on an Android phone, not on the watch.").font(.footnote).foregroundStyle(Color.quiet)
                 }
                 if night.other >= 60 {
                     Text("Also \(hours(night.other)) of sleep at another time.").font(.footnote).foregroundStyle(Color.quiet)
                 }
             } else {
                 let unreadable = data.unavailable.contains(.sleep)
-                Text(unreadable ? "Locked" : hours(0)).font(.system(.largeTitle, design: .rounded).bold())
+                Text(unreadable ? String(localized: "Locked") : hours(0)).font(.system(.largeTitle, design: .rounded).bold())
                 Text(HistoryMetric.sleep.advice(unavailable: unreadable)).font(.subheadline).foregroundStyle(Color.quiet)
             }
         }

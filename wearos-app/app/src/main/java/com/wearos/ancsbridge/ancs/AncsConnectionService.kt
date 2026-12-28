@@ -1,5 +1,7 @@
 package com.wearos.ancsbridge.ancs
 
+import com.wearos.ancsbridge.R
+import com.wearos.ancsbridge.say
 import android.annotation.SuppressLint
 import android.content.ComponentName
 import android.content.Context
@@ -119,8 +121,8 @@ class AncsConnectionService : ConnectionService() {
     ): Connection {
         val extras = request?.extras ?: Bundle()
         val uid = extras.getLong(EXTRA_NOTIFICATION_UID, -1)
-        val callerName = extras.getString(EXTRA_CALLER_NAME, "Incoming Call")
-        val appName = extras.getString(EXTRA_APP_NAME, "Phone")
+        val callerName = extras.getString(EXTRA_CALLER_NAME, say(R.string.incoming_call))
+        val appName = extras.getString(EXTRA_APP_NAME, say(R.string.app_phone))
 
         Log.i(TAG, "onCreateIncomingConnection")
 

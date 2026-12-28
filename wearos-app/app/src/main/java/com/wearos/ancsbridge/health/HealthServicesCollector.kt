@@ -51,7 +51,7 @@ import java.util.concurrent.TimeUnit
  * Sleep: only when the watch reports the ASLEEP state. Falling asleep is checkpointed,
  * and waking up emits one span without stages.
  *
- * Steps: interval STEPS is preferred. STEPS_DAILY is used only when interval
+ * Steps: interval STEPS is preferred, and STEPS_DAILY gives back those missed while closed (StepsLedger). STEPS_DAILY is used only when interval
  * steps are unsupported. Pending buckets and counter high-water marks are
  * checkpointed in Room and committed atomically with emitted records.
  */
@@ -87,6 +87,7 @@ class HealthServicesCollector(
         private const val CP_DISTANCE = "distance"
         private const val CP_STEPS_DAILY = "steps_daily"
         private const val CP_SLEEP = "asleep_since"
+        private const val CP_STEPS_LEDGER = "steps_ledger"
     }
 
     private data class Grants(val motion: Boolean, val hr: Boolean)
@@ -106,6 +107,7 @@ class HealthServicesCollector(
     private val distance = DailyCounter()
     private val dailySteps = DailyCounter()
     private val stepsBucket = StepsBucket(STEPS_BUCKET_SPAN_MS)
+    private val ledger = StepsLedger()
     private var capabilities: Set<DataType<*, *>>? = null
     private var useDailySteps = false
     private var registeredTypes: Set<DataType<*, *>> = emptySet()
@@ -297,6 +299,7 @@ class HealthServicesCollector(
                 .build()
             passiveClient.setPassiveListenerCallback(config, directExecutor, callback)
             registeredTypes = types
+            ledger.resumed()
             sleepRegistered = withSleep
             Log.i(TAG, "Passive registration: motion=${grants.motion} hr=${DataType.HEART_RATE_BPM in types} sleep=$withSleep blocked=$hrBlocked")
         } catch (e: Exception) {
@@ -340,6 +343,7 @@ class HealthServicesCollector(
         rows[CP_FLOORS]?.let { floors.restore(DailyCounter.State(it.day, it.high, it.lastTs)) }
         rows[CP_DISTANCE]?.let { distance.restore(DailyCounter.State(it.day, it.high, it.lastTs)) }
         rows[CP_SLEEP]?.let { sleep = SleepTracker(it.lastTs) }
+        rows[CP_STEPS_LEDGER]?.let { ledger.restore(StepsLedger.State(it.day, it.high, it.lastTs, it.pendingEnd)) }
         rows[CP_STEPS_DAILY]?.let { dailySteps.restore(DailyCounter.State(it.day, it.high, it.lastTs)) }
     }
 
@@ -353,6 +357,12 @@ class HealthServicesCollector(
         floors.snapshot()?.let { upserts += counterRow(CP_FLOORS, it) }
         distance.snapshot()?.let { upserts += counterRow(CP_DISTANCE, it) }
         dailySteps.snapshot()?.let { upserts += counterRow(CP_STEPS_DAILY, it) }
+        ledger.snapshot()?.let {
+            upserts += CollectorCheckpointEntity(
+                name = CP_STEPS_LEDGER, day = it.day, high = it.counted, lastTs = it.last,
+                pendingTotal = 0, pendingStart = 0, pendingEnd = it.until
+            )
+        }
         if (sleep.asleepSince > 0) {
             upserts += CollectorCheckpointEntity(
                 name = CP_SLEEP, day = 0, high = 0, lastTs = sleep.asleepSince,
@@ -453,6 +463,8 @@ class HealthServicesCollector(
 
     private fun collectMotion(dp: DataPointContainer, boot: Instant, out: MutableList<HealthRecordEntity>): Boolean {
         val previous = stepsBucket.snapshot()
+        val known = ledger.snapshot()
+        val zone = java.time.ZoneId.systemDefault()
         val floorPoints = dp.getData(DataType.FLOORS_DAILY)
         val distancePoints = dp.getData(DataType.DISTANCE_DAILY)
         floorPoints.sortedBy { it.endDurationFromBoot }.forEach { p ->
@@ -473,14 +485,23 @@ class HealthServicesCollector(
             }
         } else {
             dp.getData(DataType.STEPS).forEach { p ->
-                stepsBucket.add(
-                    p.value,
-                    p.getStartInstant(boot).toEpochMilli(),
-                    p.getEndInstant(boot).toEpochMilli()
-                )?.let { due -> out += stepsRecord(due) }
+                val start = p.getStartInstant(boot).toEpochMilli()
+                val end = p.getEndInstant(boot)
+                val fresh = ledger.interval(p.value, start, end.toEpochMilli(), end.atZone(zone).toLocalDate().toEpochDay())
+                stepsBucket.add(fresh, start, end.toEpochMilli())?.let { due -> out += stepsRecord(due) }
+            }
+            // After the intervals: they explain most of the total
+            dp.getData(DataType.STEPS_DAILY).maxByOrNull { it.endDurationFromBoot }?.let { p ->
+                val at = p.getEndInstant(boot)
+                val day = at.atZone(zone).toLocalDate()
+                ledger.total(p.value, at.toEpochMilli(), day.toEpochDay(), day.atStartOfDay(zone).toInstant().toEpochMilli())?.let {
+                    Log.i(TAG, "Steps missed while closed: ${it.count}")
+                    // Its own record: the span may be long
+                    out += HealthRecordMapper.steps(it.count, it.start, it.end)
+                }
             }
         }
-        return previous != stepsBucket.snapshot() || floorPoints.isNotEmpty() || distancePoints.isNotEmpty() ||
+        return previous != stepsBucket.snapshot() || known != ledger.snapshot() || floorPoints.isNotEmpty() || distancePoints.isNotEmpty() ||
             (useDailySteps && dp.getData(DataType.STEPS_DAILY).isNotEmpty())
     }
 }

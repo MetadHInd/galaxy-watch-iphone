@@ -13,6 +13,14 @@ class GuideScreenTest {
         assertEquals(-90f, shortestTurn(720f, 270f), 0.01f)
     }
 
+    @Test fun `the map is drawn only as often as it moves`() {
+        assertEquals("at a red light", 0, glideSteps(0f, 0f))
+        assertEquals("on foot", 2, glideSteps(2.5f, 0f))
+        assertEquals("60 km h", 8, glideSteps(15f, 0f))
+        assertEquals("in a bend", 12, glideSteps(15f, 45f))
+        assertEquals("either way", glideSteps(0f, 3f), glideSteps(0f, -3f))
+    }
+
     private fun moment(tile: Tile?, left: Long = 5_000, speed: Int = 28, ahead: List<Pair<Int, Int>> = listOf(0 to 0, 0 to 0, 0 to 500)) =
         WatchGuide(WatchGuide.Turn.LEFT, "", 500, left, 200, 0, ahead, false, false, false, tile, speed)
 

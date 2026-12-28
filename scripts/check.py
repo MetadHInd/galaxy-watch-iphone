@@ -1,5 +1,5 @@
 """Offline integrity checks. Native suites still need Xcode and Gradle."""
-import pathlib, plistlib, re, xml.etree.ElementTree as ET
+import json, pathlib, plistlib, re, xml.etree.ElementTree as ET
 root = pathlib.Path(__file__).resolve().parents[1]
 def read(name):
     return next(root.rglob(name)).read_text()
@@ -45,4 +45,8 @@ for key,tag in [('steps',2),('floors',9),('distanceCm',10)]:
     assert f'record(&w, type: {tag}, id: 7)' in read('HealthTLVTests.swift')
 for path in (root/'ios-app').rglob('*.swift'):
     if 'DerivedData' not in path.parts: assert path.name+' in Sources' in read('project.pbxproj'),path
+spanish = [unit['value'] for entry in json.loads(read('Localizable.xcstrings'))['strings'].values()
+           if (unit := entry['localizations'].get('es', {}).get('stringUnit'))]
+for text in spanish:  # The watch speaks Spanish too: its buttons go by their Spanish names
+    assert not re.search(r'\b(Reply y|Tools|Pair|Connect[ .]|Start scanning|Device Status|Call replies)', text.replace('Health Connect', '')), text
 print('Static checks passed for XML, HealthKit metadata, widgets, Tiles, complications, Xcode sources, merge markers and activity record mappings.')

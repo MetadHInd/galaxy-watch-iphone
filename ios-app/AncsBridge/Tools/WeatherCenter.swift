@@ -7,6 +7,11 @@ final class WeatherCenter: NSObject, ObservableObject, CLLocationManagerDelegate
     @Published private(set) var place: WeatherPlace?
     @Published private(set) var status: String?
     @Published private(set) var loading = false
+    /// Other cities to look at. The watch and the home screen only know `place`.
+    @Published private(set) var cities: [WeatherPlace]
+    @Published private(set) var elsewhere: [WeatherPlace: Weather] = [:]
+    /// Told of every place the iPhone finds, for the altitude of the watch.
+    var located: ((CLLocation) -> Void)?
 
     private let defaults: UserDefaults
     private let load: (WeatherPlace) async throws -> Weather
@@ -21,6 +26,8 @@ final class WeatherCenter: NSObject, ObservableObject, CLLocationManagerDelegate
     private var asked = false
     private var work: Task<Void, Never>?
     private static let key = "weather.place"
+    private static let citiesKey = "weather.cities"
+    static let maxCities = 10
     static let fresh: TimeInterval = 20 * 60
     /// An old forecast is still better than none, up to here.
     static let usable: TimeInterval = 6 * 3600
@@ -28,6 +35,7 @@ final class WeatherCenter: NSObject, ObservableObject, CLLocationManagerDelegate
     init(defaults: UserDefaults = .standard, load: @escaping (WeatherPlace) async throws -> Weather = OpenMeteo.load) {
         self.defaults = defaults
         self.load = load
+        cities = defaults.data(forKey: Self.citiesKey).flatMap { try? JSONDecoder().decode([WeatherPlace].self, from: $0) } ?? []
         place = defaults.data(forKey: Self.key).flatMap { try? JSONDecoder().decode(WeatherPlace.self, from: $0) }
     }
 
@@ -73,6 +81,40 @@ final class WeatherCenter: NSObject, ObservableObject, CLLocationManagerDelegate
         refresh(force: true)
     }
 
+    // MARK: Other cities
+
+    func add(_ city: WeatherPlace) {
+        guard !cities.contains(city), cities.count < Self.maxCities else { return }
+        cities.append(city)
+        saveCities()
+        refreshCities()
+    }
+
+    func remove(_ city: WeatherPlace) {
+        cities.removeAll { $0 == city }
+        elsewhere[city] = nil
+        saveCities()
+    }
+
+    /// Only the ones that are missing or old.
+    func refreshCities(now: Date = Date()) {
+        for city in cities where !reading.contains(city) && elsewhere[city].map({ now.timeIntervalSince($0.at) > 2 * Self.fresh }) ?? true {
+            reading.insert(city)
+            Task { @MainActor [weak self, load] in
+                let found = try? await load(city)
+                guard let self else { return }
+                self.reading.remove(city)
+                if let found, self.cities.contains(city) { self.elsewhere[city] = found }
+            }
+        }
+    }
+
+    private var reading = Set<WeatherPlace>()
+
+    private func saveCities() {
+        if let data = try? JSONEncoder().encode(cities) { defaults.set(data, forKey: Self.citiesKey) }
+    }
+
     // MARK: Where the iPhone is
 
     /// Asks for permission the first time.
@@ -82,18 +124,20 @@ final class WeatherCenter: NSObject, ObservableObject, CLLocationManagerDelegate
         switch location.authorizationStatus {
         case .notDetermined: location.requestWhenInUseAuthorization()
         case .denied, .restricted: status = "Location is off for WearBridge. Turn it on in Settings, or search for a city."
-        default: location.requestLocation()
+        default:
+            location.desiredAccuracy = kCLLocationAccuracyKilometer
+            location.requestLocation()
         }
     }
 
-    /// On opening the app, for whoever chose to follow the iPhone.
+    /// On opening the forecast: the place, for whoever chose to follow the iPhone, and the height for the watch.
     func catchUp() {
-        if place?.followsPhone == true, [.authorizedWhenInUse, .authorizedAlways].contains(location.authorizationStatus) {
-            asked = true
-            location.requestLocation()
-        } else {
-            refresh()
-        }
+        refresh()
+        guard place != nil, [.authorizedWhenInUse, .authorizedAlways].contains(location.authorizationStatus) else { return }
+        asked = asked || place?.followsPhone == true
+        // A height needs the GPS. One reading, not a follow-up
+        location.desiredAccuracy = kCLLocationAccuracyBest
+        location.requestLocation()
     }
 
     func locationManagerDidChangeAuthorization(_ manager: CLLocationManager) {
@@ -102,7 +146,9 @@ final class WeatherCenter: NSObject, ObservableObject, CLLocationManagerDelegate
     }
 
     func locationManager(_ manager: CLLocationManager, didUpdateLocations locations: [CLLocation]) {
-        guard asked, let here = locations.last else { return }
+        guard let here = locations.last else { return }
+        located?(here)
+        guard asked else { return }
         asked = false
         let (latitude, longitude) = (here.coordinate.latitude, here.coordinate.longitude)
         Task { @MainActor [weak self] in

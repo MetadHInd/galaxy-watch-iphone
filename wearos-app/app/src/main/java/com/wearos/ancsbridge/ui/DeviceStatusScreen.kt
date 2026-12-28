@@ -1,5 +1,7 @@
 package com.wearos.ancsbridge.ui
 
+import com.wearos.ancsbridge.R
+import com.wearos.ancsbridge.say
 import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.provider.Settings
@@ -10,7 +12,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -30,17 +31,15 @@ import androidx.wear.compose.foundation.lazy.ScalingLazyColumn
 import androidx.wear.compose.foundation.lazy.rememberScalingLazyListState
 import androidx.wear.compose.material3.Button
 import androidx.wear.compose.material3.ButtonDefaults
-import androidx.wear.compose.material3.ListHeader
 import androidx.wear.compose.material3.ScreenScaffold
 import androidx.wear.compose.material3.Text
 import com.wearos.ancsbridge.model.ConnectionState
 import com.wearos.ancsbridge.viewmodel.MainViewModel
 
-private val Muted = Color(0xFF9CA3AF)
-private val Good = Color(0xFF34D399)
-private val Warn = Color(0xFFFBBF24)
-private val CardBg = Color(0xFF1F2937)
-private val ButtonBg = Color(0xFF374151)
+private val Muted = Ink.Quiet
+private val Good = Ink.Green
+private val Warn = Ink.Orange
+private val ButtonBg = Ink.Key
 
 /**
  * Device Status: truthful link, health readiness, local battery and buffered health rows.
@@ -76,37 +75,37 @@ fun DeviceStatusScreen(viewModel: MainViewModel, onBack: () -> Unit) {
             modifier = Modifier.fillMaxSize(),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            item { ListHeader { Text("Device Status") } }
+            item { Title(say(R.string.status_title)) }
 
             // Link card
             item {
                 val (title, detail, color) = when {
                     connected -> Triple(
-                        "Connected to ${(connectionState as ConnectionState.Connected).deviceName ?: "iPhone"}",
-                        if (healthReady) "Health sync link ready" else "Waiting for health link",
+                        say(R.string.status_connected, (connectionState as ConnectionState.Connected).deviceName ?: "iPhone"),
+                        if (healthReady) say(R.string.status_health_ready) else say(R.string.status_health_wait),
                         if (healthReady) Good else Warn
                     )
-                    connecting -> Triple("Connecting…", "Link is being set up", Warn)
+                    connecting -> Triple(say(R.string.connecting), say(R.string.status_setting_up), Warn)
                     connectionState is ConnectionState.Error ->
-                        Triple("Offline", (connectionState as ConnectionState.Error).message, Warn)
+                        Triple(say(R.string.status_offline), (connectionState as ConnectionState.Error).message, Warn)
                     connectionState is ConnectionState.Disconnected ->
-                        Triple("Offline", (connectionState as ConnectionState.Disconnected).reason ?: "iPhone not in range", Warn)
-                    else -> Triple("Offline", "No active iPhone link", Muted)
+                        Triple(say(R.string.status_offline), (connectionState as ConnectionState.Disconnected).reason ?: say(R.string.status_out_of_range), Warn)
+                    else -> Triple(say(R.string.status_offline), say(R.string.status_no_link), Muted)
                 }
-                StatusCard("Link", title, detail, color)
+                StatusCard(say(R.string.status_link), title, detail, color)
             }
 
             // Paired iPhone card
             item {
                 val name = (connectionState as? ConnectionState.Connected)?.deviceName
                 StatusCard(
-                    "Paired iPhone",
+                    say(R.string.status_paired_iphone),
                     when {
                         name != null -> name
-                        bonded -> "Paired"
-                        else -> "Not paired"
+                        bonded -> say(R.string.status_paired)
+                        else -> say(R.string.status_not_paired)
                     },
-                    if (bonded) "Bluetooth pairing on this watch" else "Pair from Home",
+                    if (bonded) say(R.string.status_paired_here) else say(R.string.status_pair_home),
                     if (bonded) Good else Muted
                 )
             }
@@ -114,19 +113,19 @@ fun DeviceStatusScreen(viewModel: MainViewModel, onBack: () -> Unit) {
             // Local battery card
             item {
                 val text = when (val r = batteryReading) {
-                    null -> "Checking…"
-                    else -> r.value?.let { "${it.percent}%" + if (it.charging) ", charging" else "" } ?: "Unavailable"
+                    null -> say(R.string.status_checking)
+                    else -> r.value?.let { say(if (it.charging) R.string.status_battery_charging else R.string.status_battery_value, it.percent) } ?: say(R.string.status_unavailable)
                 }
-                StatusCard("Watch battery", text, null, Muted)
+                StatusCard(say(R.string.status_battery), text, null, Muted)
             }
 
             // Buffered health rows card
             item {
                 val text = when (val r = pendingReading) {
-                    null -> "Checking…"
-                    else -> r.value?.let { "$it buffered (incl. held)" } ?: "Unavailable"
+                    null -> say(R.string.status_checking)
+                    else -> r.value?.let { say(R.string.status_records_value, it) } ?: say(R.string.status_unavailable)
                 }
-                StatusCard("Health records", text, null, Muted)
+                StatusCard(say(R.string.status_records), text, null, Muted)
             }
 
             // Sync Now (connected session only)
@@ -135,19 +134,19 @@ fun DeviceStatusScreen(viewModel: MainViewModel, onBack: () -> Unit) {
                     Button(
                         onClick = {
                             syncMessage = if (viewModel.requestHealthSync())
-                                "Sync requested. Pending rows will be retried."
-                            else "Health link not ready. Try again shortly."
+                                say(R.string.status_sync_asked)
+                            else say(R.string.status_sync_not_ready)
                             refreshKey++
                         },
                         enabled = healthReady,
-                        modifier = Modifier.fillMaxWidth(0.9f).height(48.dp)
-                    ) { Text("Sync Now", fontSize = 13.sp) }
+                        modifier = Modifier.fillMaxWidth(0.9f).height(52.dp)
+                    ) { Text(say(R.string.status_sync), fontSize = 16.sp) }
                 }
             }
 
             syncMessage?.let { msg ->
                 item {
-                    Text(msg, fontSize = 12.sp, color = Muted, textAlign = TextAlign.Center,
+                    Text(msg, fontSize = 13.sp, color = Muted, textAlign = TextAlign.Center,
                         modifier = Modifier.padding(horizontal = 16.dp))
                 }
             }
@@ -157,9 +156,9 @@ fun DeviceStatusScreen(viewModel: MainViewModel, onBack: () -> Unit) {
                 item {
                     Text(
                         if (bonded)
-                            "Keep iPhone Bluetooth on and in range. Tap Reconnect. If it keeps failing, remove the watch in iPhone Bluetooth settings and pair again."
-                        else "No iPhone paired. Tap Pair iPhone on Home.",
-                        fontSize = 12.sp, color = Muted, textAlign = TextAlign.Center,
+                            say(R.string.status_help_link)
+                        else say(R.string.status_help_pair),
+                        fontSize = 13.sp, color = Muted, textAlign = TextAlign.Center,
                         modifier = Modifier.padding(horizontal = 16.dp)
                     )
                 }
@@ -167,8 +166,8 @@ fun DeviceStatusScreen(viewModel: MainViewModel, onBack: () -> Unit) {
                     item {
                         Button(
                             onClick = { viewModel.startService() },
-                            modifier = Modifier.fillMaxWidth(0.9f).height(48.dp)
-                        ) { Text("Reconnect", fontSize = 13.sp) }
+                            modifier = Modifier.fillMaxWidth(0.9f).height(52.dp)
+                        ) { Text(say(R.string.status_reconnect), fontSize = 16.sp) }
                     }
                 }
             }
@@ -179,15 +178,15 @@ fun DeviceStatusScreen(viewModel: MainViewModel, onBack: () -> Unit) {
                     onClick = {
                         btSettingsFailed = !openBluetoothSettings(context)
                     },
-                    modifier = Modifier.fillMaxWidth(0.9f).height(48.dp),
+                    modifier = Modifier.fillMaxWidth(0.9f).height(52.dp),
                     colors = ButtonDefaults.buttonColors(containerColor = ButtonBg)
-                ) { Text("Bluetooth settings", fontSize = 13.sp) }
+                ) { Text(say(R.string.status_bluetooth), fontSize = 16.sp) }
             }
             if (btSettingsFailed) {
                 item {
                     Text(
-                        "Open Settings › Bluetooth on this watch.",
-                        fontSize = 12.sp, color = Warn, textAlign = TextAlign.Center,
+                        say(R.string.status_bluetooth_hint),
+                        fontSize = 13.sp, color = Warn, textAlign = TextAlign.Center,
                         modifier = Modifier.padding(horizontal = 16.dp)
                     )
                 }
@@ -196,16 +195,16 @@ fun DeviceStatusScreen(viewModel: MainViewModel, onBack: () -> Unit) {
             item {
                 Button(
                     onClick = { refreshKey++ },
-                    modifier = Modifier.fillMaxWidth(0.9f).height(48.dp),
+                    modifier = Modifier.fillMaxWidth(0.9f).height(52.dp),
                     colors = ButtonDefaults.buttonColors(containerColor = ButtonBg)
-                ) { Text("Refresh", fontSize = 13.sp) }
+                ) { Text(say(R.string.status_refresh), fontSize = 16.sp) }
             }
             item {
                 Button(
                     onClick = onBack,
-                    modifier = Modifier.fillMaxWidth(0.9f).height(48.dp),
+                    modifier = Modifier.fillMaxWidth(0.9f).height(52.dp),
                     colors = ButtonDefaults.buttonColors(containerColor = ButtonBg)
-                ) { Text("Back", fontSize = 13.sp) }
+                ) { Text(say(R.string.back), fontSize = 16.sp) }
             }
             item { Spacer(modifier = Modifier.height(8.dp)) }
         }
@@ -233,13 +232,13 @@ private fun StatusCard(title: String, detail: String, detailNote: String?, color
         modifier = Modifier
             .fillMaxWidth(0.9f)
             .padding(vertical = 4.dp)
-            .background(CardBg, RoundedCornerShape(16.dp))
+            .card(color)
             .padding(horizontal = 10.dp, vertical = 8.dp)
     ) {
-        Text(title, fontSize = 12.sp, color = Muted, textAlign = TextAlign.Center)
-        Text(detail, fontSize = 14.sp, fontWeight = FontWeight.Medium, color = color, textAlign = TextAlign.Center)
+        Text(title, fontSize = 13.sp, color = Muted, textAlign = TextAlign.Center)
+        Text(detail, fontSize = 17.sp, fontWeight = FontWeight.Medium, color = color, textAlign = TextAlign.Center)
         detailNote?.let {
-            Text(it, fontSize = 12.sp, color = Muted, textAlign = TextAlign.Center)
+            Text(it, fontSize = 13.sp, color = Muted, textAlign = TextAlign.Center)
         }
     }
 }

@@ -8,6 +8,7 @@ struct QuickReplySettingsView: View {
 
     var body: some View {
         PageList {
+            BannerSection(function: .callReplies)
             // Messages
             Section {
                 ForEach(Array(store.messages.enumerated()), id: \.offset) { index, message in

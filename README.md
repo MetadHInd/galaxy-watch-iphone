@@ -17,7 +17,7 @@ WearBridge runs on a watch that has already completed Samsung setup. Initial Gal
 | Sleep and workouts | Experimental. Requires a Health Connect provider and accessible records on the watch. Availability of Samsung Health history is unverified. Only measured sleep stages, active energy and already accessible routes are imported. |
 | Battery | Displayed in the companion app only. |
 
-The watch buffers records in Room. The iPhone acknowledges saved IDs individually; the watch prunes records older than 14 days on startup. Daily counters establish a new baseline after restart or midnight, so activity during downtime can be missed. See the [BLE protocol](docs/health/health-ble-protocol.md) and [verification status](HANDOFF.md#validation-status).
+The watch buffers records in Room. The iPhone acknowledges saved IDs individually; the watch prunes records older than 14 days on startup. Steps walked while the app restarts are recovered from the watch's daily total. Flights and distance establish a new baseline after restart or midnight, so activity during downtime can be missed. See the [BLE protocol](docs/health/health-ble-protocol.md) and [verification status](HANDOFF.md#validation-status).
 
 If the phone does not answer the v2 capability request within five seconds, the watch continues syncing older record types and holds flights and distance. Update both apps and reconnect before those records expire. Mixed versions still need physical testing.
 
@@ -85,8 +85,10 @@ The iPhone companion and watch app include optional companion tools. The wire co
 - **Silent video:** enable **Allow video** in the visible iPhone preview each time you open it. Start from the watch and stop on either device. Recording ends automatically after 60 seconds. WearBridge does not use the microphone. Video mode can reduce still-photo resolution.
 - **Saving:** keep the preview open until Photos confirms the save. Closing, locking, switching watches or leaving the app discards unsubmitted footage. A save already submitted can still finish. If the watch times out, check Photos before repeating the request.
 - **Watch Tile and complication shortcuts:** one-tap access to the camera and ring tools from the watch face or Tile.
-- **Find either device:** start or stop a nearby alert from either device. Alerts stop after 30 seconds. A backgrounded iPhone uses a notification; Silent, Focus or notification settings may prevent sound.
+- **Find either device:** start or stop a nearby alert from either device. The watch stops after 30 seconds, the iPhone after 3 minutes. The iPhone uses a system alarm (AlarmKit) that also sounds in Silent mode and Focus, once its permission is accepted; without it, a backgrounded iPhone falls back to a notification that those settings can mute. Not yet tried on a physical iPhone.
 - **Session-only contacts:** up to 5 contacts can be selected for the current session only and are not matched against incoming notifications.
+- **Voice replies:** record a reply on the watch; the iPhone shows an alert that opens the share sheet with the audio. Nothing is sent without that tap.
+- **Share to the watch:** share an audio or a picture from another iPhone app to WearBridge to play or see it on the watch. Notifications carry text only, so they never arrive by themselves.
 - **Live Activity:** shown through Home, with links into Tools.
 - **Watch → Notifications → Apps and alerts:** choose Allow, Silent or Block, mark favorites, mute an app for 15 minutes, 1 hour or 8 hours, and choose a haptic profile. Muted notifications remain visible. Block removes matching non-call cards and history entries.
 - **Quiet hours:** set a local start and end time in 15-minute increments. Overnight schedules are supported. Equal times disable the schedule. Favorites appear first and bypass quiet hours only. Explicit mutes, Silent, Block and iPhone silence still apply. Call handling stays separate.

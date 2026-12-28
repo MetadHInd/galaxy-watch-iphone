@@ -34,7 +34,8 @@
 - `getBondedIPhone()` matches device names containing "iPhone", "AncsBrid", "AncsBridge", "WearBrid", "WearBridge"
 - GAP Device Name characteristic (0x2A00) read after ANCS connects for real iPhone name
 - GATT callbacks run on the main thread (`connectGatt` with a main-looper `Handler`), like the coroutines sharing the connection state
-- Bluetooth turned back on → immediate reconnect (`ACTION_STATE_CHANGED`); a failed service discovery or ANCS CCCD write drops the link so the normal reconnect starts over; bond events for other devices are ignored
+- Bluetooth turned back on → 1.5 s to settle, then a direct try (`ACTION_STATE_CHANGED`); a slow search (`autoConnect=true`) that finds nothing starts again after 20 s (directly), then 1, 2, 5, 10 and every 15 min (`SearchRenewal`); a failed service discovery or ANCS CCCD write drops the link so the normal reconnect starts over; bond events for other devices are ignored
+- The tools HELLO (…B7) is said again, with a new subscription, after 4, 8, 30 and 60 s and then every 5 min until the iPhone sends STATE (`insistOnHello`)
 - A link lost while a call rings dismisses the call screen (its REMOVED never comes)
 
 ## Silent/Pre-existing Notification Handling
@@ -62,7 +63,7 @@ Current channels: `service` (LOW), `incoming_call`, `messages`, `email`, `social
 
 Wear OS can act as a Bluetooth hands-free device for the iPhone. Answered through `TelecomManager.acceptRingingCall()` the audio goes to the watch; answered through ANCS it stays on the iPhone. `CallAnswering` picks the first when `isInManagedCall` is true (not `isInCall`, which counts this app's own ringing connection) and ends the self-managed connection before answering. Cellular calls only: WhatsApp calls never reach the hands-free link.
 
-The link is open only while a call rings, is dialled or lasts: `CallChannel` decides (pure), `HandsFreeChannel` asks the hidden `BluetoothHeadsetClient.connect/disconnect`. The watch must allow both once through `hidden_api_blacklist_exemptions` (`scripts/instalar-reloj.sh`); otherwise calls stay on the iPhone. Not yet tried with a real call.
+The link is open only while a call rings, is dialled or lasts: `CallChannel` decides (pure), `HandsFreeChannel` asks the hidden `BluetoothHeadsetClient.connect/disconnect`. The watch must allow both once through `hidden_api_blacklist_exemptions` (`scripts/instalar-reloj.sh`); otherwise calls stay on the iPhone. Answering on the watch works with a real call, and the exemption survives a reboot (Watch 4, 2026-12-26). Dialling from the watch is not yet tried.
 
 ## Call State Dismissal (Three Layers)
 
@@ -89,6 +90,14 @@ B2, B3 and B4 require an encrypted link, like B5, B6 and B7. The watch only uses
 3. iOS only opens URLs from the foreground: with the app in the background (the usual case), the reply becomes a generic local notification and tapping it runs the shortcut. The name and text stay in memory (5 at most) and are lost if the app restarts
 4. User creates iOS Shortcut "WearBridge Reply" to send SMS/iMessage with the input text
 5. The reply list edited in the iOS app is not synced: the watch offers its built-in list (`IncomingCallActivity.QUICK_REPLIES`)
+
+## Voice Replies and Sharing (B7, ops 41 to 47)
+
+- **From the watch:** `VoiceReply` records AAC with the microphone (120 s at most), deletes the file and sends it with VOICE_START and VOICE_DATA. The iPhone keeps it in its temporary folder and shows a local alert; tapping it opens the share sheet. VOICE_RESULT says if the user can see that alert
+- **To the watch:** ANCS never carries audio or pictures. The user shares them to WearBridge from the other app; `WatchShare` sends windows of 16 pieces and the watch asks for the next one by offset, so a lost piece is sent again. In memory only
+- **Headphones:** each ringing call asks HEADPHONES. With headphones on the iPhone the hands-free channel is not kept for the watch; removing them while it rings opens it
+
+Layouts are in `docs/companion-protocol.md`.
 
 ## iPhone Companion App Watch Detection
 

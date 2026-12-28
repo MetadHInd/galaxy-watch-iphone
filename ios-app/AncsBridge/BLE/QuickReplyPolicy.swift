@@ -19,6 +19,14 @@ enum QuickReplyWrite {
     }
 }
 
+/// Whether a reply can get to the user. With the app closed it needs a visible notification: without one the
+/// watch would say "ready" and nothing would ever show on the iPhone.
+enum QuickReplyReach {
+    static func reaches(appActive: Bool, allowed: Bool, banner: Bool, list: Bool, lockScreen: Bool) -> Bool {
+        appActive || (allowed && (banner || list || lockScreen))
+    }
+}
+
 /// Replies waiting for a tap on their notification. Kept in memory only: iOS stores
 /// notifications on disk, so they carry an identifier and never the name or text.
 struct PendingQuickReplies {

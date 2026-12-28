@@ -187,11 +187,27 @@ final class RouteLinkTests: XCTestCase {
             UIColor.white.setFill()
             for line in 0..<12 { context.fill(.init(x: line * 20, y: 0, width: 6, height: 220)) }
         }
-        let data = try XCTUnwrap(RouteStreets.fitting(image, night: true))
-        XCTAssertEqual(UIImage(data: data)?.size, .init(width: RouteStreets.pixels, height: RouteStreets.pixels))
-        XCTAssertLessThanOrEqual(data.count, RouteStreets.maxBytes)
+        for tones in [RouteStreets.dayTones, RouteStreets.nightTones, []] {
+            let data = try XCTUnwrap(RouteStreets.fitting(image, tones: tones))
+            XCTAssertEqual(UIImage(data: data)?.size, .init(width: RouteStreets.pixels, height: RouteStreets.pixels))
+            XCTAssertLessThanOrEqual(data.count, RouteStreets.maxBytes)
+        }
         let pieces = ContactBook.photo(key: 1, image: Data(count: RouteStreets.maxBytes), linkLimit: 509, most: RouteStreets.maxPieces)
         XCTAssertEqual(pieces.reduce(0) { $0 + $1.count - 6 }, RouteStreets.maxBytes)
+    }
+
+    /// Noise is the worst there is, worse than any satellite view.
+    func testNoPictureIsTooHeavyForTheLink() throws {
+        let side = 660
+        var noise = SystemRandomNumberGenerator()
+        let bytes = Data((0..<side * side).flatMap { _ in withUnsafeBytes(of: noise.next() as UInt32) { Array($0) } })
+        let picture = try XCTUnwrap(CGImage(width: side, height: side, bitsPerComponent: 8, bitsPerPixel: 32, bytesPerRow: side * 4, space: CGColorSpaceCreateDeviceRGB(),
+            bitmapInfo: .init(rawValue: CGImageAlphaInfo.noneSkipLast.rawValue), provider: XCTUnwrap(CGDataProvider(data: bytes as CFData)), decode: nil, shouldInterpolate: false, intent: .defaultIntent))
+        for tones in [RouteStreets.nightTones, RouteStreets.dayTones, []] {
+            let data = try XCTUnwrap(RouteStreets.fitting(UIImage(cgImage: picture), tones: tones))
+            XCTAssertLessThanOrEqual(data.count, RouteStreets.maxBytes)
+            XCTAssertNotNil(UIImage(data: data))
+        }
     }
 
     func testTheHourPaintsTheMap() {
@@ -242,6 +258,42 @@ final class RouteLinkTests: XCTestCase {
         XCTAssertEqual([390.0, 380].map { check.isLost(off: 5, accuracy: 10, along: $0) }, [true, true], "the wrong way")
         check.wait()
         XCTAssertFalse(check.isLost(off: 500, accuracy: 10, along: 0))
+        check = LostCheck()
+        XCTAssertEqual([80.0, 5, 80, 80].map { check.isLost(off: $0, accuracy: 10, along: 100) }, [false, false, false, true], "clearly another street")
+        check = LostCheck()
+        XCTAssertEqual([80.0, 80, 80].map { check.isLost(off: $0, accuracy: 40, along: 100) }, [false, false, true], "a poor location waits more")
+    }
+
+    func testTheRouteStartsWhereTheIPhoneIsNow() {
+        let now = Date()
+        func place(_ latitude: Double, age: TimeInterval = 1, accuracy: Double = 10) -> CLLocation {
+            .init(coordinate: .init(latitude: latitude, longitude: 0), altitude: 0, horizontalAccuracy: accuracy, verticalAccuracy: 1, timestamp: now - age)
+        }
+        XCTAssertTrue(place(1).isNow(at: now))
+        XCTAssertFalse(place(1, age: 600).isNow(at: now), "the last place it knew")
+        XCTAssertFalse(place(1, accuracy: -1).isNow(at: now))
+        XCTAssertTrue(RouteFinder.isAnotherStart(place(1), after: nil))
+        XCTAssertFalse(RouteFinder.isAnotherStart(place(1.001), after: place(1)), "110 m")
+        XCTAssertTrue(RouteFinder.isAnotherStart(place(1.01), after: place(1)))
+        XCTAssertTrue(RouteFinder.isAnotherStart(place(1), after: place(1, accuracy: 1_500)), "now it knows better")
+    }
+
+    func testAFingerOnTheMapAlwaysFindsStreets() {
+        let order = RouteStreets.order(level: 0, first: [10, 3, 0, 25], counts: [300, 100, 30, 750])
+        XCTAssertEqual(order.prefix(4).map(\.index), [10, 11, 12, 13], "first the ones here")
+        XCTAssertEqual(order[4..<7].map(\.level), [1, 1, 2], "then the wide ones, before the rest of the way")
+        XCTAssertEqual(order[7...].filter { $0.level == 0 }.map(\.index), Array(10..<210))
+        XCTAssertFalse(order.contains { $0.level == 3 }, "the closest only when seen from there")
+        XCTAssertEqual(RouteStreets.order(level: 3, first: [0, 0, 0, 1], counts: [2, 2, 2, 3]).prefix(2).map(\.index), [1, 2], "the end of the way")
+        XCTAssertTrue(RouteStreets.order(level: 0, first: [5, 5, 5, 5], counts: [0, 0, 0, 0]).isEmpty)
+    }
+
+    func testANewRouteKeepsTheMapAlreadyDrawn() {
+        let drawn = [(away: 55.0, heading: 10.0), (away: 20, heading: 350), (away: 5, heading: 180), (away: 300, heading: 0)]
+        XCTAssertEqual(RouteStreets.serving(drawn, heading: 0, span: 600), 1, "the closest that can be read")
+        XCTAssertEqual(RouteStreets.serving(drawn, heading: 200, span: 600), 2)
+        XCTAssertNil(RouteStreets.serving(drawn, heading: 100, span: 600))
+        XCTAssertNil(RouteStreets.serving([], heading: 0, span: 600))
     }
 
     func testTheLineKeepsItsCorners() {

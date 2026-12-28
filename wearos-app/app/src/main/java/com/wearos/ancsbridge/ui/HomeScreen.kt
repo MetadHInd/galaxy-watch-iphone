@@ -1,13 +1,11 @@
 package com.wearos.ancsbridge.ui
 
+import com.wearos.ancsbridge.R
+import com.wearos.ancsbridge.say
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring
-import androidx.compose.foundation.background
-import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Message
 import androidx.compose.material.icons.rounded.*
@@ -15,13 +13,12 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
-import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -48,18 +45,22 @@ internal object Ring {
 }
 
 /** White on each color reads at 4.5:1 or more. */
-internal enum class HomeAction(val label: String, val purpose: String, val image: ImageVector, val color: Color,
-                               val needsPhone: Boolean = false) {
-    CALL("Call", "call a contact", Icons.Rounded.Call, Color(0xFF15803D), true),
-    MUSIC("Music", "control the song", Icons.Rounded.MusicNote, Color(0xFFBE185D), true),
-    WEATHER("Weather", "see the forecast and the altitude", Icons.Rounded.WbSunny, Color(0xFF0369A1)),
-    CALENDAR("Calendar", "see your next events", Icons.Rounded.CalendarMonth, Color(0xFFB91C1C), true),
-    MAPS("Maps", "open Google Maps", Icons.Rounded.Map, Color(0xFF1D4ED8)),
-    FIND("Find", "make the iPhone ring", Icons.Rounded.RingVolume, Color(0xFFB45309), true),
-    CAMERA("Camera", "take a photo with the iPhone", Icons.Rounded.CameraAlt, Color(0xFF7C3AED), true),
-    ALERTS("Alerts", "choose apps and vibration", Icons.Rounded.Notifications, Color(0xFF0F766E)),
-    REPLIES("Replies", "edit call replies", Icons.AutoMirrored.Rounded.Message, Color(0xFF0E7490)),
-    MORE("More", "see help and settings", Icons.Rounded.Apps, Color(0xFF52525B))
+internal enum class HomeAction(private val labelId: Int, private val purposeId: Int, val image: ImageVector, val color: Color,
+                               val needsPhone: Boolean = false, val motif: Motif = Motif.NONE) {
+    CALL(R.string.home_call, R.string.home_call_do, Icons.Rounded.Call, Color(0xFF15803D), true, Motif.LEAVES),
+    MUSIC(R.string.home_music, R.string.home_music_do, Icons.Rounded.MusicNote, Color(0xFFBE185D), true, Motif.STAFF),
+    WEATHER(R.string.home_weather, R.string.home_weather_do, Icons.Rounded.WbSunny, Color(0xFF0369A1), motif = Motif.RAYS),
+    CALENDAR(R.string.home_calendar, R.string.home_calendar_do, Icons.Rounded.CalendarMonth, Color(0xFFB91C1C), true, Motif.DAYS),
+    MAPS(R.string.home_maps, R.string.home_maps_do, Icons.Rounded.Map, Color(0xFF1D4ED8), motif = Motif.CONTOURS),
+    FIND(R.string.home_find, R.string.home_find_do, Icons.Rounded.RingVolume, Color(0xFFB45309), true, Motif.RIPPLES),
+    CAMERA(R.string.home_camera, R.string.home_camera_do, Icons.Rounded.CameraAlt, Color(0xFF7C3AED), true, Motif.BLADES),
+    ALERTS(R.string.home_alerts, R.string.home_alerts_do, Icons.Rounded.Notifications, Color(0xFF0F766E), motif = Motif.RIPPLES),
+    REPLIES(R.string.home_replies, R.string.home_replies_do, Icons.AutoMirrored.Rounded.Message, Color(0xFF0E7490), motif = Motif.BUBBLES),
+    MORE(R.string.home_more, R.string.home_more_do, Icons.Rounded.Apps, Color(0xFF52525B), motif = Motif.BUBBLES);
+
+    // Read each time: the watch can change its language
+    val label: String get() = say(labelId)
+    val purpose: String get() = say(purposeId)
 }
 
 /** Eight always: what this watch cannot open gives its place to something useful. */
@@ -108,7 +109,7 @@ internal fun RingHome(actions: List<HomeAction>, now: HomeNow, onHub: () -> Unit
 private fun Bubble(action: HomeAction, spot: Spot, screen: Dp, online: Boolean,
                    open: Animatable<Float, *>, onAction: (HomeAction) -> Unit) {
     val size = screen * Ring.SIZE
-    Circle(size, action.color, action.purpose,
+    Stain(size, Pigment.of(action.color), action.ordinal * 31 + 7, action.motif, action.purpose,
         Modifier
             .offset(x = screen * spot.x, y = screen * spot.y)
             .graphicsLayer {
@@ -139,34 +140,42 @@ private fun rememberTime(): String {
 @Composable
 private fun Center(now: HomeNow, size: Dp, onClick: () -> Unit) {
     if (now.hub == Hub.ROUTE && now.route != null) {
-        Circle(size, Color(0xFF0B6B45), "go back to the route", Modifier, onClick, Modifier.border(3.dp, Color.White, CircleShape)) {
+        Stain(size, Pigment.of(Color(0xFF0B6B45)), 3, Motif.CONTOURS, say(R.string.home_route_do), Modifier, onClick, Color.White) {
             Icon(imageOf(now.route.turn), contentDescription = null, tint = Color.White, modifier = Modifier.size(size * 0.32f))
-            Label(if (now.route.arrived) "Arrived" else now.route.distance(now.route.toTurn), size * 0.19f, FontWeight.Bold)
-            Label("Open route", size * 0.115f)
+            Label(if (now.route.arrived) say(R.string.home_arrived) else now.route.distance(now.route.toTurn), size * 0.19f, FontWeight.Bold)
+            Label(say(R.string.home_route), size * 0.115f)
             Spacer(Modifier.height(size * 0.05f))
         }
         return
     }
     val ring = if (now.hub == Hub.STEPS || now.hub == Hub.HEALTH) Color(0xFF22C55E) else Color(0xFFF59E0B)
     val (purpose, label) = when (now.hub) {
-        Hub.PAIR -> "pair your iPhone" to "Pair iPhone"
-        Hub.CONNECT -> "look for your iPhone" to "Connect"
-        Hub.WAIT -> "see the connection" to "Connecting…"
-        Hub.HEALTH -> "turn on steps and heart rate" to "Turn on Health"
-        Hub.STEPS, Hub.ROUTE -> "see your day" to "%,d steps".format(java.util.Locale.US, now.steps)
+        Hub.PAIR -> say(R.string.home_pair_do) to say(R.string.home_pair)
+        Hub.CONNECT -> say(R.string.home_connect_do) to say(R.string.home_connect)
+        Hub.WAIT -> say(R.string.home_wait_do) to say(R.string.connecting)
+        Hub.HEALTH -> say(R.string.home_health_do) to say(R.string.home_health)
+        Hub.STEPS, Hub.ROUTE -> say(R.string.home_day_do) to say(R.string.home_steps, now.steps)
     }
-    Circle(size, Color(0xFF18181B), purpose, Modifier, onClick, Modifier.border(3.dp, ring, CircleShape)) {
+    val (sky, motif) = skyPaint(java.time.LocalTime.now().hour)
+    Stain(size, sky, 11, motif, purpose, Modifier, onClick, ring) {
         now.degrees?.let { Label(it, size * 0.13f, color = Color(0xFF9BD4FF)) }
         Label(rememberTime(), size * 0.29f, FontWeight.Bold)
-        Label(label, size * if (label.length > 11) 0.115f else 0.13f, color = if (now.hub == Hub.STEPS) Color(0xFF86EFAC) else Color(0xFFFCD34D))
+        Label(label, size * when { label.length > 13 -> 0.1f; label.length > 11 -> 0.115f; else -> 0.13f }, color = if (now.hub == Hub.STEPS) Color(0xFF86EFAC) else Color(0xFFFCD34D))
     }
 }
 
+/** One stain of paint to touch. [ring] is a turn of the brush around it. */
 @Composable
-private fun Circle(size: Dp, color: Color, purpose: String, modifier: Modifier, onClick: () -> Unit,
-                   edge: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) {
-    Column(modifier.size(size).clip(CircleShape).background(color).then(edge)
-        .clickable(onClickLabel = purpose, role = Role.Button, onClick = onClick),
+private fun Stain(size: Dp, pigment: Pigment, seed: Int, motif: Motif, purpose: String, modifier: Modifier, onClick: () -> Unit,
+                  ring: Color? = null, content: @Composable ColumnScope.() -> Unit) {
+    val brushed = if (ring == null) Modifier else Modifier.drawWithCache {
+        val side = this.size.minDimension.toInt()
+        val picture = Studio.ring(side, side * 0.075f, ring, 4)
+        onDrawWithContent { drawImage(picture); drawContent() }
+    }
+    val paint = if (ring == null) Modifier.painted(pigment, seed, motif, spill = size * 0.085f)
+        else Modifier.padding(size * 0.055f).painted(pigment, seed, motif, spill = 2.dp)
+    Column(modifier.size(size).tap(purpose, run = onClick).then(brushed).then(paint),
         horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center, content = content)
 }
 

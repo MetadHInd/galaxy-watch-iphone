@@ -1,5 +1,7 @@
 package com.wearos.ancsbridge.ui
 
+import com.wearos.ancsbridge.R
+import com.wearos.ancsbridge.say
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Delete
@@ -32,8 +34,8 @@ internal fun LocalActionRow(id: Any, label: String, commit: () -> Unit, favorite
     val pending = Pending.current
     val scope = ActionScope.current
     if (id in pending) {
-        FilledTonalButton(onClick = { pending.remove(id) }, modifier = Modifier.fillMaxWidth()) {
-            Text("Undo $label")
+        PaintButton(onClick = { pending.remove(id) }, modifier = Modifier.fillMaxWidth()) {
+            Text(say(R.string.undo_what, label))
         }
     } else {
         val stage: () -> Unit = {
@@ -51,7 +53,7 @@ internal fun LocalActionRow(id: Any, label: String, commit: () -> Unit, favorite
             },
             onSwipePrimaryAction = stage,
             secondaryAction = if (favorite == null) null else ({
-                SecondaryActionButton(favorite, { Icon(Icons.Rounded.Star, "Toggle favorite") })
+                SecondaryActionButton(favorite, { Icon(Icons.Rounded.Star, say(R.string.favorite_toggle)) })
             })
         ) { content(stage) }
     }

@@ -89,11 +89,12 @@ class TurnBuzz {
 
     companion object {
         /**
-         * Milliseconds still and buzzing, in turns: one is right and two are left, once for each turn and nothing else,
+         * Milliseconds still and buzzing, in turns: one is right, two are left, and three short ones are the end. Once for each and nothing else,
          * so that turns in a row do not become a nuisance. A little longer in a vehicle, where an engine hides it. Null is silence.
          */
         fun pattern(kind: Kind, turn: WatchGuide.Turn, fast: Boolean): LongArray? {
             val buzz = if (fast) 320L else 200L
+            if (kind == Kind.ARRIVED) return longArrayOf(0, 150, 100, 150, 100, 150)
             return if (kind != Kind.NOW) null else when (turn) {
                 WatchGuide.Turn.SLIGHT_RIGHT, WatchGuide.Turn.RIGHT, WatchGuide.Turn.SHARP_RIGHT -> longArrayOf(0, buzz)
                 WatchGuide.Turn.SLIGHT_LEFT, WatchGuide.Turn.LEFT, WatchGuide.Turn.SHARP_LEFT, WatchGuide.Turn.U_TURN -> longArrayOf(0, buzz, 180, buzz)

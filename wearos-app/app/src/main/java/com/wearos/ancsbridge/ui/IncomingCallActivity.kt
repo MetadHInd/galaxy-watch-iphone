@@ -1,5 +1,6 @@
 package com.wearos.ancsbridge.ui
 
+import com.wearos.ancsbridge.say
 import android.app.KeyguardManager
 import android.content.BroadcastReceiver
 import android.content.Context
@@ -20,7 +21,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.getValue
@@ -36,9 +36,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.wear.compose.foundation.lazy.ScalingLazyColumn
 import androidx.wear.compose.foundation.lazy.items
-import androidx.wear.compose.material3.Button
-import androidx.wear.compose.material3.ButtonDefaults
-import androidx.wear.compose.material3.FilledTonalButton
 import androidx.wear.compose.material3.Icon
 import androidx.wear.compose.material3.Text
 import com.wearos.ancsbridge.R
@@ -78,8 +75,8 @@ class IncomingCallActivity : ComponentActivity() {
 
     private var notificationUid: Long = -1
     private var showingReplies = mutableStateOf(false)
-    private var callerNameState = mutableStateOf("Unknown Caller")
-    private var appNameState = mutableStateOf("Phone")
+    private var callerNameState = mutableStateOf(say(R.string.unknown_caller))
+    private var appNameState = mutableStateOf(say(R.string.app_phone))
     /** true = call was answered on iPhone, show "Active on iPhone" UI */
     private var callAnsweredOnPhone = mutableStateOf(false)
     private val handler = android.os.Handler(android.os.Looper.getMainLooper())
@@ -119,8 +116,8 @@ class IncomingCallActivity : ComponentActivity() {
         // Keep screen on while call screen is showing
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
 
-        callerNameState.value = intent.getStringExtra(EXTRA_CALLER_NAME) ?: "Unknown Caller"
-        appNameState.value = intent.getStringExtra(EXTRA_APP_NAME) ?: "Phone"
+        callerNameState.value = intent.getStringExtra(EXTRA_CALLER_NAME) ?: say(R.string.unknown_caller)
+        appNameState.value = intent.getStringExtra(EXTRA_APP_NAME) ?: say(R.string.app_phone)
         notificationUid = intent.getLongExtra(EXTRA_NOTIFICATION_UID, -1)
 
         val filter = IntentFilter().apply {
@@ -192,8 +189,8 @@ class IncomingCallActivity : ComponentActivity() {
         handler.removeCallbacksAndMessages(null)
         callAnsweredOnPhone.value = false
         showingReplies.value = false
-        callerNameState.value = intent.getStringExtra(EXTRA_CALLER_NAME) ?: "Unknown Caller"
-        appNameState.value = intent.getStringExtra(EXTRA_APP_NAME) ?: "Phone"
+        callerNameState.value = intent.getStringExtra(EXTRA_CALLER_NAME) ?: say(R.string.unknown_caller)
+        appNameState.value = intent.getStringExtra(EXTRA_APP_NAME) ?: say(R.string.app_phone)
         notificationUid = intent.getLongExtra(EXTRA_NOTIFICATION_UID, -1)
         handler.postDelayed({ finish() }, AUTO_DISMISS_TIMEOUT_MS)
         catchUp()
@@ -248,10 +245,10 @@ fun IncomingCallScreen(
         verticalArrangement = Arrangement.Center
     ) {
         Text(
-            text = "Incoming · $appName",
+            text = say(R.string.call_incoming_from, appName),
             maxLines = 1,
-            fontSize = 12.sp,
-            color = Color.Gray,
+            fontSize = 14.sp,
+            color = Ink.Quiet,
             textAlign = TextAlign.Center
         )
 
@@ -259,10 +256,12 @@ fun IncomingCallScreen(
 
         Text(
             text = callerName,
-            fontSize = 18.sp,
+            fontSize = 22.sp,
             fontWeight = FontWeight.Bold,
             textAlign = TextAlign.Center,
-            maxLines = 1
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.padding(horizontal = 16.dp)
         )
 
         Spacer(modifier = Modifier.height(4.dp))
@@ -274,17 +273,14 @@ fun IncomingCallScreen(
             verticalAlignment = Alignment.CenterVertically
         ) {
             // Decline button (red) — Lucide phone-off
-            Button(
+            PaintButton(
                 onClick = onDecline,
-                modifier = Modifier.size(56.dp),
-                shape = CircleShape,
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = Color(0xFFEF4444)
-                )
+                modifier = Modifier.size(62.dp), motif = Motif.RIPPLES,
+                color = Ink.FillRed
             ) {
                 Icon(
                     painter = painterResource(id = R.drawable.ic_call_decline),
-                    contentDescription = "Decline",
+                    contentDescription = say(R.string.decline),
                     modifier = Modifier.size(26.dp),
                     tint = Color.White
                 )
@@ -293,17 +289,14 @@ fun IncomingCallScreen(
             Spacer(modifier = Modifier.width(18.dp))
 
             // Answer button (green) — Lucide phone
-            Button(
+            PaintButton(
                 onClick = onAnswer,
-                modifier = Modifier.size(56.dp),
-                shape = CircleShape,
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = Color(0xFF22C55E)
-                )
+                modifier = Modifier.size(62.dp), motif = Motif.RIPPLES,
+                color = Ink.FillGreen
             ) {
                 Icon(
                     painter = painterResource(id = R.drawable.ic_call_answer),
-                    contentDescription = "Answer",
+                    contentDescription = say(R.string.answer),
                     modifier = Modifier.size(26.dp),
                     tint = Color.White
                 )
@@ -313,19 +306,14 @@ fun IncomingCallScreen(
         Spacer(modifier = Modifier.height(2.dp))
 
         // Secondary target: quick reply, 52dp tall, below the primary pair.
-        Button(
+        PaintButton(
             onClick = onQuickReply,
             modifier = Modifier.size(width = 96.dp, height = 52.dp),
-            shape = CircleShape,
-            // The default padding is meant for text and leaves the icon off centre.
-            contentPadding = PaddingValues(0.dp),
-            colors = ButtonDefaults.buttonColors(
-                containerColor = Color(0xFF3B82F6)
-            )
+            color = Ink.Key
         ) {
             Icon(
                 painter = painterResource(id = R.drawable.ic_chat_reply),
-                contentDescription = "Quick Reply",
+                contentDescription = say(R.string.call_quick_reply),
                 modifier = Modifier.fillMaxWidth().size(20.dp),
                 tint = Color.White
             )
@@ -349,8 +337,8 @@ fun QuickReplyScreen(
     ) {
         item {
             Text(
-                text = "Decline & Reply",
-                fontSize = 14.sp,
+                text = say(R.string.call_decline_reply),
+                fontSize = 18.sp,
                 fontWeight = FontWeight.Bold,
                 textAlign = TextAlign.Center,
                 color = Color.White
@@ -360,8 +348,8 @@ fun QuickReplyScreen(
         item {
             Text(
                 text = callerName,
-                fontSize = 12.sp,
-                color = Color.Gray,
+                fontSize = 14.sp,
+                color = Ink.Quiet,
                 textAlign = TextAlign.Center,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
@@ -369,28 +357,26 @@ fun QuickReplyScreen(
         }
 
         items(replies) { reply ->
-            FilledTonalButton(
+            PaintButton(
                 onClick = { onReplySelected(reply) },
+                color = Ink.FillGreen,
                 modifier = Modifier.fillMaxWidth(0.95f)
             ) {
                 Text(
                     text = reply,
-                    fontSize = 13.sp,
+                    fontSize = 16.sp,
                     textAlign = TextAlign.Center
                 )
             }
         }
 
         item {
-            Button(
+            PaintButton(
                 onClick = onBack,
                 modifier = Modifier.fillMaxWidth(0.7f),
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = Color(0xFF374151),
-                    contentColor = Color.White
-                )
+                color = Ink.Key
             ) {
-                Text("Back", fontSize = 13.sp, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth())
+                Text(say(R.string.back), fontSize = 16.sp, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth())
             }
         }
     }
@@ -412,14 +398,14 @@ fun CallActiveOnPhoneScreen(
             painter = painterResource(id = R.drawable.ic_call_answer),
             contentDescription = null,
             modifier = Modifier.size(28.dp),
-            tint = Color(0xFF22C55E)
+            tint = Ink.Green
         )
 
         Spacer(modifier = Modifier.height(8.dp))
 
         Text(
             text = callerName,
-            fontSize = 16.sp,
+            fontSize = 22.sp,
             fontWeight = FontWeight.Bold,
             textAlign = TextAlign.Center,
             maxLines = 2
@@ -428,23 +414,20 @@ fun CallActiveOnPhoneScreen(
         Spacer(modifier = Modifier.height(4.dp))
 
         Text(
-            text = "Active on iPhone",
-            fontSize = 12.sp,
-            color = Color(0xFF22C55E),
+            text = say(R.string.call_on_iphone),
+            fontSize = 14.sp,
+            color = Ink.Green,
             textAlign = TextAlign.Center
         )
 
         Spacer(modifier = Modifier.height(12.dp))
 
-        Button(
+        PaintButton(
             onClick = onDismiss,
             modifier = Modifier.fillMaxWidth(0.6f),
-            colors = ButtonDefaults.buttonColors(
-                containerColor = Color(0xFF374151),
-                contentColor = Color.White
-            )
+            color = Ink.Key
         ) {
-            Text("Dismiss", fontSize = 13.sp, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth())
+            Text(say(R.string.call_dismiss), fontSize = 16.sp, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth())
         }
     }
 }

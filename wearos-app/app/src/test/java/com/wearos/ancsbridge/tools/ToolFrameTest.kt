@@ -13,6 +13,15 @@ import org.junit.Test
  */
 class ToolFrameTest {
 
+    @Test
+    fun `headphones are asked empty and answered with yes or no`() {
+        assertEquals(1, ToolFrame.decode(ToolFrame(41, 7, byteArrayOf(1)).encode())!!.payload.size)
+        assertEquals(0, ToolFrame.decode(ToolFrame(41, 7).encode())!!.payload.size)
+        val head = byteArrayOf(1, 41, 7, 0, 0, 0)
+        assertNull(ToolFrame.decode(head + byteArrayOf(2)))
+        assertNull(ToolFrame.decode(head + byteArrayOf(1, 1)))
+    }
+
     private fun hex(s: String): ByteArray =
         s.split(" ").filter { it.isNotEmpty() }.map { it.toInt(16).toByte() }.toByteArray()
 

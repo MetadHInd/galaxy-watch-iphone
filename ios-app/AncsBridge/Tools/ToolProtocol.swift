@@ -35,6 +35,19 @@ enum ToolOp: UInt8 {
     case mapAsk = 36
     case mapTile = 37
     case watchCharge = 38
+    /// Empty from the iPhone asks for one; with four bytes it is the watch's answer.
+    case pressure = 39
+    case weatherMore = 40
+    /// Empty from the watch when a call rings; the iPhone answers 1 if its sound goes to headphones.
+    case headphones = 41
+    /// A reply recorded on the watch: what comes, its pieces, and the iPhone's answer.
+    case voiceStart = 42
+    case voiceData = 43
+    case voiceResult = 44
+    /// An audio or a picture for the watch: what comes, its pieces, and from where the watch wants more.
+    case shareStart = 45
+    case shareData = 46
+    case shareNext = 47
 }
 
 /// Optional camera extensions have their own state frame so v1 watches can

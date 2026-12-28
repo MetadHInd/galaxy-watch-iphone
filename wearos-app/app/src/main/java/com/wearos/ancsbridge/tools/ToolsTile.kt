@@ -1,5 +1,7 @@
 package com.wearos.ancsbridge.tools
 
+import com.wearos.ancsbridge.R
+import com.wearos.ancsbridge.say
 import android.content.Context
 import android.content.ComponentName
 import android.content.Intent
@@ -55,10 +57,10 @@ object ToolsPages {
 
     /** Full link label for the status tile. */
     fun linkLabel(state: ConnectionState): String = when (state) {
-        is ConnectionState.Connected -> "Linked"
-        is ConnectionState.Connecting, is ConnectionState.Bonding, is ConnectionState.Scanning -> "Linking"
-        is ConnectionState.Disconnected, is ConnectionState.Error -> "Off"
-        is ConnectionState.Idle -> "Idle"
+        is ConnectionState.Connected -> say(R.string.link_linked)
+        is ConnectionState.Connecting, is ConnectionState.Bonding, is ConnectionState.Scanning -> say(R.string.link_linking)
+        is ConnectionState.Disconnected, is ConnectionState.Error -> say(R.string.link_off)
+        is ConnectionState.Idle -> say(R.string.link_idle)
     }
 
     /** Current shared link state, read without starting AncsService. */
@@ -111,7 +113,7 @@ abstract class ToolsPageTileService(
             // the refresh request and retain a working status shortcut.
             val now = System.currentTimeMillis()
             val fallback = tileRoot(this@ToolsPageTileService, page, listOf(
-                tileText("Status out of date", 16f, bold = true), tileSpacer(6f), tileText("Tap to check", 13f)
+                tileText(say(R.string.tile_outdated), 16f, bold = true), tileSpacer(6f), tileText(say(R.string.tile_check), 13f)
             ))
             TimelineBuilders.Timeline.Builder()
                 .addTimelineEntry(TimelineBuilders.TimelineEntry.Builder()
@@ -140,35 +142,35 @@ abstract class ToolsPageTileService(
 /** Opens the camera capture page in MainActivity. */
 class CameraTileService : ToolsPageTileService(
     page = ToolsPages.PAGE_CAMERA,
-    title = "Camera",
-    subtitle = "Remote shutter",
+    title = say(R.string.home_camera),
+    subtitle = say(R.string.tile_shutter),
 )
 
 /** Opens the find-phone page in MainActivity. */
 class FindPhoneTileService : ToolsPageTileService(
     page = ToolsPages.PAGE_FIND,
-    title = "Find phone",
-    subtitle = "Ring controls",
+    title = say(R.string.tile_find),
+    subtitle = say(R.string.tile_ring),
 )
 
 /** Shows local watch battery and bridge link with the time it was checked. */
 class DeviceStatusTileService : ToolsPageTileService(
     page = ToolsPages.PAGE_STATUS,
-    title = "Device status",
-    subtitle = "Tap to open",
+    title = say(R.string.tile_status),
+    subtitle = say(R.string.tile_open),
 ) {
     override fun rows(): List<LayoutElementBuilders.LayoutElement> {
         val now = System.currentTimeMillis()
         val battery = ToolsPages.batteryPercent(this)
-        val batteryText = battery?.let { "Watch $it%" } ?: "Watch battery unknown"
-        val linkText = "iPhone link: ${ToolsPages.linkLabel(ToolsPages.currentLink())}"
+        val batteryText = battery?.let { say(R.string.tile_battery, it) } ?: say(R.string.tile_battery_unknown)
+        val linkText = say(R.string.tile_link, ToolsPages.linkLabel(ToolsPages.currentLink()))
         return listOf(
-            tileText("Device status", 18f, bold = true),
+            tileText(say(R.string.tile_status), 18f, bold = true),
             tileSpacer(4f),
             tileText(batteryText, 14f),
             tileText(linkText, 14f),
             tileSpacer(4f),
-            tileText("Checked ${ToolsPages.timestamp(now)}", 11f, argb = SUBTEXT_ARGB),
+            tileText(say(R.string.tile_checked, ToolsPages.timestamp(now)), 11f, argb = SUBTEXT_ARGB),
         )
     }
 
@@ -183,8 +185,8 @@ class DeviceStatusTileService : ToolsPageTileService(
 /** The sky now, one swipe away from the watch face. */
 class WeatherTileService : ToolsPageTileService(
     page = ToolsPages.PAGE_WEATHER,
-    title = "Weather",
-    subtitle = "Tap to open",
+    title = say(R.string.home_weather),
+    subtitle = say(R.string.tile_open),
 ) {
     override fun rows(): List<LayoutElementBuilders.LayoutElement> {
         android.os.Handler(android.os.Looper.getMainLooper()).post { WatchTools.askWeather() }
@@ -192,7 +194,7 @@ class WeatherTileService : ToolsPageTileService(
         return buildList {
             add(tileText(weather.place, 13f, argb = SUBTEXT_ARGB))
             add(tileText(weather.degrees(weather.celsius), 40f, bold = true))
-            add(tileText(WatchWeather.title(weather.code), 16f))
+            add(tileText(com.wearos.ancsbridge.Say.shown(WatchWeather.title(weather.code)), 16f))
             weather.days.firstOrNull()?.let { add(tileText("↑${weather.degrees(it.high)}  ↓${weather.degrees(it.low)}  ${it.rain}%", 14f)) }
             add(tileText("${weather.elevation} m", 12f, argb = SUBTEXT_ARGB))
         }
@@ -247,7 +249,7 @@ class ToolsTileService : TileService() {
             .setHorizontalAlignment(LayoutElementBuilders.HORIZONTAL_ALIGN_CENTER)
             .addContent(tileText(LEGACY_TILE_LABEL, 20f, bold = true))
             .addContent(tileSpacer(4f))
-            .addContent(tileText("Tap to open", 12f, argb = ToolsPageTileService.SUBTEXT_ARGB))
+            .addContent(tileText(say(R.string.tile_open), 12f, argb = ToolsPageTileService.SUBTEXT_ARGB))
             .build()
         val root = LayoutElementBuilders.Box.Builder()
             .setWidth(DimensionBuilders.expand())
@@ -316,7 +318,7 @@ private fun MaterialScope.tileRoot(
     rows.forEach { column.addContent(it) }
     return primaryLayout(
         mainSlot = { column.build() },
-        bottomSlot = { textEdgeButton(onClick = clickable) { text("Open".layoutString) } },
+        bottomSlot = { textEdgeButton(onClick = clickable) { text(say(R.string.tile_open_button).layoutString) } },
         onClick = clickable
     )
 }

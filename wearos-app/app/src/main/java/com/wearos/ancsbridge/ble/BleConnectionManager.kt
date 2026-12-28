@@ -1,5 +1,7 @@
 package com.wearos.ancsbridge.ble
 
+import com.wearos.ancsbridge.R
+import com.wearos.ancsbridge.say
 import android.annotation.SuppressLint
 import android.bluetooth.BluetoothDevice
 import android.bluetooth.BluetoothGatt
@@ -47,6 +49,7 @@ class BleConnectionManager(private val context: Context) {
         private const val INITIAL_RECONNECT_DELAY_MS = 3_000L
         /** After a loss, the iPhone is most likely still here. */
         private const val QUICK_RECONNECT_DELAY_MS = 300L
+        private const val BLUETOOTH_SETTLE_MS = 1_500L
         private const val TARGET_MTU = 512
         private const val INCOMING_HOLD_OFF_MS = 60_000L
         private const val SERVICE_CHANGE_SETTLE_MS = 1_000L
@@ -133,6 +136,9 @@ class BleConnectionManager(private val context: Context) {
     private var wasLinked = false
     private var steadyJob: Job? = null
     private val linkPatience = LinkPatience()
+    private val searchRenewal = SearchRenewal()
+    private var searchJob: Job? = null
+    private var helloJob: Job? = null
     /** The user chose Disconnect: Bluetooth coming back on must not reconnect. */
     private var userDisconnected = false
     val isUserDisconnected: Boolean get() = userDisconnected
@@ -207,7 +213,7 @@ class BleConnectionManager(private val context: Context) {
         onBondFailed = { device ->
             if (!isTarget(device)) return@BondStateReceiver
             Log.e(TAG, "Bond failed")
-            _connectionState.value = ConnectionState.Error("Pairing failed")
+            _connectionState.value = ConnectionState.Error(say(R.string.error_pairing))
             disconnect()
         }
     )
@@ -218,6 +224,8 @@ class BleConnectionManager(private val context: Context) {
             reconnectDelay = INITIAL_RECONNECT_DELAY_MS
             wasLinked = true
             linkPatience.reset()
+            searchJob?.cancel()
+            searchRenewal.reset()
             val displayName = if (isTruncatedBleName(gatt.device.name ?: "")) "iPhone" else (gatt.device.name ?: "iPhone")
             _connectionState.value = ConnectionState.Connecting(displayName)
 
@@ -241,7 +249,7 @@ class BleConnectionManager(private val context: Context) {
         onServicesDiscoveredCallback = { gatt, status ->
             if (status != BluetoothGatt.GATT_SUCCESS) {
                 Log.e(TAG, "Service discovery failed: $status")
-                _connectionState.value = ConnectionState.Error("Service discovery failed")
+                _connectionState.value = ConnectionState.Error(say(R.string.error_services))
                 // Drop the link so the normal reconnect starts over, instead of
                 // leaving a live link with nothing subscribed.
                 gatt.disconnect()
@@ -342,6 +350,8 @@ class BleConnectionManager(private val context: Context) {
                     val channel = descriptor.characteristic
                     if (toolsChannel == null) {
                         toolsChannel = channel
+                        WatchTools.bulkLimit = { minOf(negotiatedMtu - 3, 512) }
+                        WatchTools.bulk = { data -> toolsChannel?.let { writeInteractive(it, data) } == true }
                         WatchTools.connected(context.applicationContext) { data ->
                             val current = toolsChannel ?: return@connected
                             val session = WatchTools.helloId
@@ -349,6 +359,7 @@ class BleConnectionManager(private val context: Context) {
                                 if (toolsChannel === current && session == WatchTools.helloId) writeInteractive(current, data)
                             }
                         }
+                        insistOnHello()
                     } else {
                         toolsChannel = channel // Rediscovery on the same connection.
                     }
@@ -459,7 +470,7 @@ class BleConnectionManager(private val context: Context) {
 
         if (retryDelay == null) {
             Log.e(TAG, "ANCS not found after ${AncsDiscoveryRetries.MAX_QUICK_RETRIES} retries — not an iPhone?")
-            _connectionState.value = ConnectionState.Error("Not an iPhone (no ANCS)")
+            _connectionState.value = ConnectionState.Error(say(R.string.error_not_iphone))
             // In ReconnectMode.ADVERTISE a bonded device keeps linking in: onIncomingLink
             // ignores it while this runs, instead of failing again every few seconds.
             if (reconnectsByAdvertising) reconnectJob = scope.launch { delay(INCOMING_HOLD_OFF_MS) }
@@ -538,6 +549,15 @@ class BleConnectionManager(private val context: Context) {
         clearCharacteristics()
         gatt?.close()
         gatt = connectGatt(device, autoConnect)
+        searchJob?.cancel()
+        // A direct try ends by itself; the slow search never does
+        val search = gatt.takeIf { autoConnect } ?: return
+        searchJob = scope.launch {
+            delay(searchRenewal.wait)
+            if (gatt !== search || wasLinked || userDisconnected) return@launch
+            Log.i(TAG, "Still searching, starting again")
+            openLink(device, autoConnect = !searchRenewal.renew())
+        }
     }
 
     /**
@@ -571,16 +591,27 @@ class BleConnectionManager(private val context: Context) {
         if (userDisconnected || reconnectsByAdvertising) return
         val device = targetDevice ?: getBondedIPhone() ?: return
         reconnectDelay = INITIAL_RECONNECT_DELAY_MS
-        reconnect(device)
+        if (isLinkedTo(device)) return
+        autoReconnect = true
+        discoveryRetries.reset()
+        searchRenewal.reset()
+        targetDevice = device
+        reconnectJob?.cancel()
+        // A search started at this very moment goes deaf: let Bluetooth settle, and try directly
+        reconnectJob = scope.launch {
+            delay(BLUETOOTH_SETTLE_MS)
+            if (!isLinkedTo(device)) openLink(device, autoConnect = false)
+        }
     }
 
     /** The stack is gone: our BluetoothGatt is dead and no disconnect callback will come. */
     fun onBluetoothOff() {
         reconnectJob?.cancel()
+        searchJob?.cancel()
         clearCharacteristics()
         gatt?.close()
         gatt = null
-        _connectionState.value = ConnectionState.Disconnected("Bluetooth off")
+        _connectionState.value = ConnectionState.Disconnected(say(R.string.bluetooth_off))
     }
 
     /**
@@ -704,9 +735,28 @@ class BleConnectionManager(private val context: Context) {
         if (channel != null) subscribeToCharacteristic(channel) else clearTools()
     }
 
+    /** After a quick reconnect iOS may drop the new subscription with the old one, so each try subscribes again too. */
+    private fun insistOnHello() {
+        helloJob?.cancel()
+        helloJob = scope.launch {
+            var tries = 0
+            while (true) {
+                delay(WatchTools.helloWait(tries++))
+                val channel = toolsChannel ?: return@launch
+                // Answered. It keeps an eye on it, as the iPhone may ask to start over
+                if (!WatchTools.isWaitingForPhone) continue
+                Log.i(TAG, "No answer to the tools hello, trying again")
+                subscribeToCharacteristic(channel)
+                WatchTools.helloAgain()
+            }
+        }
+    }
+
     private fun clearTools() {
+        helloJob?.cancel()
         if (toolsChannel != null) WatchTools.disconnected()
         toolsChannel = null
+        WatchTools.bulk = null
     }
 
     // Quarantine B7 until a fresh GATT instance. A late B7 callback cannot

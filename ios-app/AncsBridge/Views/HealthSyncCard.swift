@@ -11,12 +11,12 @@ struct HealthSyncCard: View {
             VStack(alignment: .leading, spacing: 4) {
                 // Counts the minutes while the screen is open
                 TimelineView(.everyMinute) { _ in
-                    Text(health.lastSync.map { "Saved " + Self.relativeFormatter.localizedString(for: $0, relativeTo: Date()) } ?? "0 saves yet")
+                    Text(health.lastSync.map { String(localized: "Saved \(Self.relativeFormatter.localizedString(for: $0, relativeTo: Date()))") } ?? String(localized: "0 saves yet"))
                         .font(.system(.title2, design: .rounded).bold())
                 }
                 Text(health.lastSync == nil
-                     ? "Keep the watch near the iPhone, or sync now from the watch."
-                     : "\(health.recordsWritten) \(health.recordsWritten == 1 ? "record" : "records") since the app opened.")
+                     ? String(localized: "Keep the watch near the iPhone, or sync now from the watch.")
+                     : health.recordsWritten == 1 ? String(localized: "1 record since the app opened.") : String(localized: "\(health.recordsWritten) records since the app opened."))
                     .font(.subheadline).foregroundStyle(Color.quiet)
             }
             if health.pendingWorkout {
@@ -59,15 +59,15 @@ struct HealthSyncCard: View {
 
     private static func typeLabel(_ key: String) -> String {
         switch key {
-        case "heartRate": return "Heart rate"
-        case "floors": return "Flights climbed"
-        case "distanceCm": return "Distance"
-        case "steps": return "Steps"
-        case "sleep": return "Sleep stages"
-        case "sleepSummary": return "Sleep summary"
-        case "workout": return "Workouts"
-        case "workoutHeader", "workoutHrStream", "workoutGps": return "Workout data"
-        case "battery": return "Battery"
+        case "heartRate": return String(localized: "Heart rate")
+        case "floors": return String(localized: "Flights climbed")
+        case "distanceCm": return String(localized: "Distance")
+        case "steps": return String(localized: "Steps")
+        case "sleep": return String(localized: "Sleep stages")
+        case "sleepSummary": return String(localized: "Sleep summary")
+        case "workout": return String(localized: "Workouts")
+        case "workoutHeader", "workoutHrStream", "workoutGps": return String(localized: "Workout data")
+        case "battery": return String(localized: "Battery")
         default: return key
         }
     }
@@ -87,14 +87,14 @@ struct HealthAccessCard: View {
                 CardTitle(text: health.isHealthKitAuthorized ? "Some data cannot be saved" : "Let your watch fill this screen",
                           image: "heart.text.clipboard", hue: .rose)
                 Text(health.isHealthKitAuthorized
-                     ? "Not allowed yet: \(health.deniedMetrics.map(\.label).joined(separator: ", "))."
-                     : "WearBridge needs your permission to save what the watch measures in Apple Health.")
+                     ? String(localized: "Not allowed yet: \(health.deniedMetrics.map { String(localized: String.LocalizationValue($0.label)) }.joined(separator: ", ")).")
+                     : String(localized: "WearBridge needs your permission to save what the watch measures in Apple Health."))
                     .font(.subheadline)
                 Button {
                     asking = true
                     health.requestAccess { asking = false; asked = true }
                 } label: {
-                    Text(asking ? "Asking…" : "Allow in Apple Health").frame(maxWidth: .infinity)
+                    Text(asking ? String(localized: "Asking…") : String(localized: "Allow in Apple Health")).frame(maxWidth: .infinity)
                 }
                 .buttonStyle(.borderedProminent).tint(Color.action).controlSize(.large).disabled(asking)
                 if asked {

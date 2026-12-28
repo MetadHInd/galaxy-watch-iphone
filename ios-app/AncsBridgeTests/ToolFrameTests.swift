@@ -147,7 +147,7 @@ final class ToolFrameTests: XCTestCase {
         XCTAssertEqual(ToolOp(rawValue: 20), .videoStart)
         XCTAssertEqual(ToolOp(rawValue: 21), .videoStop)
         XCTAssertNil(ToolOp(rawValue: 15))
-        XCTAssertNil(ToolOp(rawValue: 39))
+        XCTAssertNil(ToolOp(rawValue: 48))
     }
 
     func testCameraExtensionFixturesEncode() {
@@ -396,6 +396,41 @@ final class CompanionToolsCameraExtensionTests: XCTestCase {
 
     private func resultCodes() -> [UInt8] {
         results().compactMap { $0.payload.first }
+    }
+
+    func testTellsTheWatchAboutHeadphonesOnlyWhenTrusted() {
+        let tools = makeTools(trusted: peerA)
+        tools.hasHeadphones = { true }
+        connect(tools, peerA)
+        command(tools, .headphones, 1, from: peerA)
+        tools.hasHeadphones = { false }
+        command(tools, .headphones, 1, from: peerA)
+        XCTAssertEqual(sent.filter { $0.op == 41 }.map(\.payload), [[1], [0]])
+
+        sent = []
+        let stranger = makeTools()
+        stranger.hasHeadphones = { true }
+        connect(stranger, peerB)
+        command(stranger, .headphones, 1, from: peerB)
+        XCTAssertTrue(sent.filter { $0.op == 41 }.isEmpty)
+    }
+
+    func testHeadphoneFrame() {
+        let head: [UInt8] = [1, 41, 7, 0, 0, 0]
+        XCTAssertEqual(ToolFrame.decode(Data(head))?.payload, [])
+        XCTAssertEqual(ToolFrame.decode(Data(head + [1]))?.payload, [1])
+        XCTAssertNil(ToolFrame.decode(Data(head + [2])))
+        XCTAssertNil(ToolFrame.decode(Data(head + [1, 1])))
+    }
+
+    func testWhatCountsAsHeadphones() {
+        XCTAssertTrue(PhoneHeadphones.contains([(.bluetoothA2DP, "AirPods")]))
+        XCTAssertTrue(PhoneHeadphones.contains([(.bluetoothLE, "Buds")]))
+        XCTAssertTrue(PhoneHeadphones.contains([(.headphones, "Headphones")]))
+        XCTAssertTrue(PhoneHeadphones.contains([(.bluetoothHFP, "AirPods")]))
+        XCTAssertFalse(PhoneHeadphones.contains([(.bluetoothHFP, "Galaxy Watch4 (AB12)")]))
+        XCTAssertFalse(PhoneHeadphones.contains([(.builtInSpeaker, "Speaker")]))
+        XCTAssertFalse(PhoneHeadphones.contains([]))
     }
 
     func testExtensionsWithoutGrantAreDenied() {
@@ -944,6 +979,34 @@ final class CompanionToolsTests: XCTestCase {
         command(tools, .cancel, 2, from: peerA)
 
         XCTAssertEqual(results().map(\.id), [10, 2])
+    }
+
+    /// A quick reconnect: iOS does not always say that the old subscription ended.
+    func testANewHelloOfTheSameWatchStartsOverWithoutADisconnect() {
+        let tools = makeTools(trusted: peerA)
+        connect(tools, peerA, helloID: 9)
+        command(tools, .cancel, 10, from: peerA)
+        sent.removeAll()
+
+        connect(tools, peerA, helloID: 3)
+
+        XCTAssertEqual(sent.last(where: { $0.op == ToolOp.state.rawValue })?.id, 3)
+        XCTAssertTrue(tools.sessionTrusted)
+        command(tools, .cancel, 4, from: peerA)
+        XCTAssertEqual(results().map(\.id), [4])
+    }
+
+    func testTheSameHelloAgainOnlyRepeatsTheState() {
+        let tools = makeTools(trusted: peerA, grants: ToolGrants(contacts: true))
+        connect(tools, peerA, helloID: 9)
+        XCTAssertTrue(tools.addContact(name: "Synthetic Ann", number: "+15550100"))
+        sent.removeAll()
+
+        connect(tools, peerA, helloID: 9)
+
+        XCTAssertEqual(sent.map(\.op), [ToolOp.state.rawValue])
+        XCTAssertEqual(sent.map(\.id), [9])
+        XCTAssertFalse(tools.canShareContacts, "the contact on its way goes on")
     }
 
     func testRevokeSendsClearThenZeroStateAndForgetsPeer() {
@@ -1537,5 +1600,22 @@ final class CompanionToolsSelectionTests: XCTestCase {
         tools.selectWatch(peerA)
         XCTAssertEqual(tools.trustedPeer, peerA)
         XCTAssertEqual(tools.grants, ToolGrants(contacts: true))
+    }
+}
+
+final class RingWayTests: XCTestCase {
+    func testAnAlarmComesFirstBecauseSilentModeDoesNotHushIt() {
+        for active in [true, false] { XCTAssertEqual(RingWay.best(alarms: true, active: active, notices: false), .alarm) }
+    }
+
+    func testWithoutAlarmsItDoesWhatItCan() {
+        XCTAssertEqual(RingWay.best(alarms: false, active: true, notices: true), .pulse)
+        XCTAssertEqual(RingWay.best(alarms: false, active: false, notices: true), .notice)
+        XCTAssertNil(RingWay.best(alarms: false, active: false, notices: false))
+    }
+
+    func testAFailedAlarmIsNotTriedAgain() {
+        XCTAssertEqual(RingWay.next(after: .alarm, active: false, notices: true), .notice)
+        XCTAssertNil(RingWay.next(after: .notice, active: false, notices: true))
     }
 }

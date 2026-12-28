@@ -7,6 +7,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class NotificationPolicyTest {
+    @get:org.junit.Rule internal val words = com.wearos.ancsbridge.RealWords()
 
     private val nonCall = AncsConstants.CATEGORY_SOCIAL
     private val calls = listOf(

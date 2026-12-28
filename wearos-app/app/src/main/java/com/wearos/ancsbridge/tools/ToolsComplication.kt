@@ -1,5 +1,7 @@
 package com.wearos.ancsbridge.tools
 
+import com.wearos.ancsbridge.R
+import com.wearos.ancsbridge.say
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
@@ -75,8 +77,8 @@ abstract class ShortTextToolsComplicationService : ComplicationDataSourceService
 /** Camera shortcut. */
 class CameraComplicationService : ShortTextToolsComplicationService() {
     override fun liveSpec() = ShortSpec(
-        text = "Camera",
-        description = "Open camera capture",
+        text = say(R.string.home_camera),
+        description = say(R.string.face_camera),
         page = ToolsPages.PAGE_CAMERA,
         requestCode = REQUEST_CAMERA,
     )
@@ -87,8 +89,8 @@ class CameraComplicationService : ShortTextToolsComplicationService() {
 /** Find-phone shortcut. */
 class FindPhoneComplicationService : ShortTextToolsComplicationService() {
     override fun liveSpec() = ShortSpec(
-        text = "Find",
-        description = "Open find phone",
+        text = say(R.string.home_find),
+        description = say(R.string.face_find),
         page = ToolsPages.PAGE_FIND,
         requestCode = REQUEST_FIND,
     )
@@ -102,7 +104,7 @@ class BatteryComplicationService : ShortTextToolsComplicationService() {
         val percent = ToolsPages.batteryPercent(this)
         return ShortSpec(
             text = percent?.let { "$it%" } ?: "--%",
-            description = percent?.let { "Watch battery $it percent" } ?: "Watch battery unknown",
+            description = percent?.let { say(R.string.face_battery, it) } ?: say(R.string.tile_battery_unknown),
             page = ToolsPages.PAGE_STATUS,
             requestCode = REQUEST_BATTERY,
             validMs = VALID_MS,
@@ -112,7 +114,7 @@ class BatteryComplicationService : ShortTextToolsComplicationService() {
     // Synthetic value for the picker only; not a real reading.
     override fun previewSpec() = ShortSpec(
         text = "86%",
-        description = "Watch battery 86 percent (preview)",
+        description = say(R.string.face_battery_preview),
         page = ToolsPages.PAGE_STATUS,
         requestCode = REQUEST_BATTERY,
     )
@@ -126,7 +128,7 @@ class WeatherComplicationService : ShortTextToolsComplicationService() {
         val degrees = weather?.let { it.degrees(it.celsius) }
         return ShortSpec(
             text = degrees ?: "--°",
-            description = weather?.let { "$degrees, ${WatchWeather.title(it.code)}" } ?: "Weather unknown",
+            description = weather?.let { "$degrees, ${com.wearos.ancsbridge.Say.shown(WatchWeather.title(it.code))}" } ?: say(R.string.face_weather_unknown),
             page = ToolsPages.PAGE_WEATHER,
             requestCode = REQUEST_WEATHER,
             validMs = 3 * 3_600_000L,
@@ -134,7 +136,7 @@ class WeatherComplicationService : ShortTextToolsComplicationService() {
     }
 
     // Synthetic value for the picker only
-    override fun previewSpec() = ShortSpec("21°", "Weather 21 degrees (preview)", ToolsPages.PAGE_WEATHER, REQUEST_WEATHER)
+    override fun previewSpec() = ShortSpec("21°", say(R.string.face_weather_preview), ToolsPages.PAGE_WEATHER, REQUEST_WEATHER)
 }
 
 /** Bridge link state from the shared connection flow. Validity 10 minutes. */
@@ -143,7 +145,7 @@ class ConnectionComplicationService : ShortTextToolsComplicationService() {
         val label = ToolsPages.linkLabel(ToolsPages.currentLink())
         return ShortSpec(
             text = label,
-            description = "iPhone bridge link: $label",
+            description = say(R.string.face_link, label),
             page = ToolsPages.PAGE_STATUS,
             requestCode = REQUEST_CONNECTION,
             validMs = VALID_MS,
@@ -151,8 +153,8 @@ class ConnectionComplicationService : ShortTextToolsComplicationService() {
     }
 
     override fun previewSpec() = ShortSpec(
-        text = "Linked",
-        description = "iPhone bridge link: Linked (preview)",
+        text = say(R.string.link_linked),
+        description = say(R.string.face_link_preview),
         page = ToolsPages.PAGE_STATUS,
         requestCode = REQUEST_CONNECTION,
     )
@@ -161,8 +163,8 @@ class ConnectionComplicationService : ShortTextToolsComplicationService() {
 /** Opens the watch status page, where sync state is shown. */
 class SyncComplicationService : ShortTextToolsComplicationService() {
     override fun liveSpec() = ShortSpec(
-        text = "Sync",
-        description = "Open watch status and sync",
+        text = say(R.string.face_sync),
+        description = say(R.string.face_sync_text),
         page = ToolsPages.PAGE_STATUS,
         requestCode = REQUEST_SYNC,
     )

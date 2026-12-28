@@ -3,20 +3,10 @@ import SwiftUI
 struct HowItWorksView: View {
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 24) {
+            VStack(alignment: .leading, spacing: 14) {
 
                 // Header
-                VStack(spacing: 8) {
-                    Image(systemName: "antenna.radiowaves.left.and.right.circle.fill")
-                        .font(.system(size: 50))
-                        .foregroundStyle(Hue.blue.accent)
-                    Text("How WearBridge Works")
-                        .font(.title2)
-                        .fontWeight(.bold)
-                        .multilineTextAlignment(.center)
-                }
-                .frame(maxWidth: .infinity)
-                .padding(.bottom, 8)
+                PageEmblem(title: "How WearBridge Works", image: "antenna.radiowaves.left.and.right", hue: .sky)
 
                 // Steps
                 stepCard(
@@ -64,9 +54,7 @@ struct HowItWorksView: View {
                         .font(.subheadline)
                         .foregroundStyle(Color.quiet)
                 }
-                .padding()
-                .background(Color.card)
-                .cornerRadius(12)
+                .homeCard()
 
                 // Technical details
                 VStack(alignment: .leading, spacing: 8) {
@@ -83,9 +71,7 @@ struct HowItWorksView: View {
                         detailRow("iPhone Role", "BLE Peripheral (system-managed)")
                     }
                 }
-                .padding()
-                .background(Color.card)
-                .cornerRadius(12)
+                .homeCard()
             }
             .padding()
         }
@@ -94,19 +80,11 @@ struct HowItWorksView: View {
         .navigationBarTitleDisplayMode(.inline)
     }
 
-    private func stepCard(number: Int, icon: String, title: String, description: String) -> some View {
+    private func stepCard(number: Int, icon: String, title: LocalizedStringResource, description: LocalizedStringKey) -> some View {
         HStack(alignment: .top, spacing: 14) {
-            ZStack {
-                Circle()
-                    .fill(Color.card)
-                    .frame(width: 40, height: 40)
-                Image(systemName: icon)
-                    .font(.system(size: 18))
-                    .foregroundStyle(Hue.blue.accent)
-            }
-
+            IconBadge(image: icon, hue: .blue)
             VStack(alignment: .leading, spacing: 4) {
-                Text("Step \(number): \(title)")
+                Text("Step \(number): \(String(localized: title))")
                     .font(.subheadline)
                     .fontWeight(.semibold)
                 Text(description)
@@ -115,9 +93,10 @@ struct HowItWorksView: View {
                     .fixedSize(horizontal: false, vertical: true)
             }
         }
+        .homeCard()
     }
 
-    private func detailRow(_ label: String, _ value: String) -> some View {
+    private func detailRow(_ label: LocalizedStringKey, _ value: LocalizedStringKey) -> some View {
         HStack {
             Text(label)
                 .font(.caption)

@@ -180,13 +180,15 @@ outgoing rows. Interval steps are preferred. Daily steps, distance and floors re
 on the first fresh point after restart or local midnight. A same-day restart retains
 the prior high-water mark against downward corrections.
 
+`StepsLedger` compares the received step intervals with the watch's own total for the day. Steps walked while the app was not listening (a restart, an update) never arrive as intervals; the first total after listening again gives them back as one record, from the last known moment. Later intervals from before that moment are not counted twice. The very first total only sets the starting point.
+
 The collector compares checkpoints with the last committed Room rows. Outgoing records always participate in the transaction, even when no checkpoint changed. Failed checkpoint-only writes remain dirty until retried on the next collector tick. Health Connect checks candidate session IDs in indexed batches of up to 500 and retains the full seen-ID ledger. Each transfer batch marks skipped and offered IDs together; only offered IDs can be deleted by an exact ACK. A sweep reset clears non-null sent marks only.
 
 ## Risks
 
 - Mixed-version behavior needs hardware validation. A lost reply can defer tags 9/10 until the next handshake; held rows still expire after 14 days.
 - Battery and recovery latency are unmeasured. A record larger than MTU minus 3 stays queued until a compatible connection or expiry. New HR/GPS chunks fit a 182-byte payload.
-- Counter rebaseline on restart or midnight can omit activity during downtime or counter reset.
+- Distance and floors rebaseline on restart or midnight, so activity during downtime can be omitted. Steps are recovered by `StepsLedger`, except those from downtime before midnight.
 - Health Connect provider availability uncertain; sources may be missing on some watches.
 - Walking/running distance suppression may under-report if passive motion lacks distance.
 - Route import limited to pre-available routes; coverage unknown.
