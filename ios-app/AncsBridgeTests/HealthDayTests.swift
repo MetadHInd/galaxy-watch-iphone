@@ -69,6 +69,42 @@ final class HealthDayTests: XCTestCase {
         XCTAssertNil(sleep([span(1, .core, -30, -20)]))
     }
 
+    func testEachNightBelongsToTheDayItEnds() throws {
+        let nights = SleepNight.nights([
+            span(1, .asleep, -49, -42), span(2, .asleep, -25, -21), span(3, .asleep, -20.5, -17), span(4, .asleep, -8, -7.5),
+            span(5, .asleep, -1, 6), span(5, .asleep, -1, 6), span(6, .asleep, 23, 30), span(7, .asleep, -30, -28, nonce: 8),
+        ], nonce: nonce, now: hour(33), calendar: calendar)
+        XCTAssertEqual(nights.map(\.day), [hour(-48), hour(-24), hour(0), hour(24)])
+        XCTAssertEqual(nights.map(\.start), [hour(-49), hour(-25), hour(-1), hour(23)])
+        XCTAssertEqual(nights.map(\.end), [hour(-42), hour(-17), hour(6), hour(30)])
+        XCTAssertEqual(nights.map(\.wakes), [0, 1, 0, 0])
+        XCTAssertEqual(nights[1].other, 1800, accuracy: 0.001, "the nap of that evening")
+        XCTAssertEqual(nights[2].other, 0, "the next night started before midnight, but it is not of this day")
+        XCTAssertTrue(SleepNight.nights([], nonce: nonce, now: hour(9), calendar: calendar).isEmpty)
+    }
+
+    func testASleepThatEndsAtMidnightIsOfTheDayBefore() {
+        let nights = SleepNight.nights([span(1, .asleep, -3, 0)], nonce: nonce, now: hour(9), calendar: calendar)
+        XCTAssertEqual(nights.map(\.day), [hour(-24)])
+        XCTAssertNil(sleep([span(1, .asleep, -3, 0)]))
+    }
+
+    func testThePulseOfAnEarlierNightIsReadOnItsOwn() async throws {
+        let install = nonce, at = hour(-20)
+        let night = try XCTUnwrap(SleepNight.nights([span(1, .asleep, -25, -17)], nonce: nonce, now: hour(9), calendar: calendar).first)
+        let reader = HealthHistoryReader(available: true) { type, interval, _ in
+            XCTAssertEqual(type, HKQuantityType(.heartRate))
+            XCTAssertEqual(interval, DateInterval(start: night.start, end: night.end))
+            return .init(samples: [52.0, 50, 57].enumerated().map { index, bpm in
+                HKQuantitySample(type: HKQuantityType(.heartRate), quantity: HKQuantity(unit: .count().unitDivided(by: .minute()), doubleValue: bpm),
+                                 start: at.addingTimeInterval(Double(index) * 300), end: at.addingTimeInterval(Double(index) * 300),
+                                 metadata: HealthKitWriter.metadata(for: Int64(index + 1), nonce: install, suffix: ""))
+            })
+        }
+        let pulse = try await reader.pulse(of: night, nonce: nonce)
+        XCTAssertEqual(pulse, .init(low: 50, average: 53))
+    }
+
     func testWakesAreCountedOnceEach() throws {
         XCTAssertEqual(try XCTUnwrap(sleep([span(1, .asleep, 0, 6)])).wakes, 0)
         XCTAssertEqual(try XCTUnwrap(sleep([span(1, .core, 0, 2), span(2, .awake, 2, 2.2), span(3, .deep, 2.2, 6)])).wakes, 1)

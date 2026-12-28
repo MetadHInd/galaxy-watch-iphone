@@ -109,13 +109,21 @@ final class HealthHistoryReader {
     }
 
     private func sleepSpans(nonce: UInt32, interval: DateInterval) async throws -> [SleepSpan] {
-        let raw = try await fetch(HKCategoryType(.sleepAnalysis), interval: interval, nonce: nonce, metric: .sleep)
+        // The first night of the interval began the evening before
+        let nights = DateInterval(start: interval.start.addingTimeInterval(-12 * 3600), end: interval.end)
+        let raw = try await fetch(HKCategoryType(.sleepAnalysis), interval: nights, nonce: nonce, metric: .sleep)
         return raw.compactMap { sample -> SleepSpan? in
             guard let category = sample as? HKCategorySample,
                   let syncID = Self.syncID(of: category),
                   let stage = Self.stage(category.value) else { return nil }
             return SleepSpan(syncID: syncID, stage: stage, start: category.startDate, end: category.endDate)
         }
+    }
+
+    /// Read only when someone looks at that night.
+    func pulse(of night: SleepNight, nonce: UInt32) async throws -> SleepNight.Pulse? {
+        guard available else { return nil }
+        return night.pulse(try await heartRates(nonce: nonce, interval: DateInterval(start: night.start, end: night.end)), nonce: nonce)
     }
 
     /// Only the last 24 h of the interval are queried, including workout heart rate.

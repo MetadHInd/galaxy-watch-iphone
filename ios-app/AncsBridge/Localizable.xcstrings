@@ -1860,6 +1860,17 @@
         }
       }
     },
+    "Earlier night" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Noche anterior"
+          }
+        }
+      }
+    },
     "Elliptical" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -3189,6 +3200,17 @@
         }
       }
     },
+    "Next night" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ver la noche siguiente"
+          }
+        }
+      }
+    },
     "Nickname" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -4164,6 +4186,17 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Mes anterior"
+          }
+        }
+      }
+    },
+    "Previous night" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ver la noche anterior"
           }
         }
       }

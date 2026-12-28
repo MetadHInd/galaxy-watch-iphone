@@ -77,7 +77,7 @@ private struct InstallationHistory: View {
                 TodayCard(directory: directory, watch: watch, data: data)
                 StepSourcesCard(updated: data.interval.end)
                 HeartCard(data: data)
-                SleepCard(data: data)
+                SleepCard(data: data, nonce: nonce)
             } else if failed {
                 VStack(alignment: .leading, spacing: 12) {
                     Label("Couldn’t load your history", systemImage: "lock.fill").font(.headline)

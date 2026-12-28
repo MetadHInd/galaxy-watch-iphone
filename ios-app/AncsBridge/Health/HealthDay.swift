@@ -28,7 +28,7 @@ struct SleepSpan: Equatable {
     let end: Date
 }
 
-/// The longest sleep that ended today, in pieces that never overlap.
+/// The longest sleep that ended on a day, in pieces that never overlap.
 struct SleepNight: Equatable {
     struct Piece: Equatable, Identifiable {
         let stage: SleepStage
@@ -41,8 +41,10 @@ struct SleepNight: Equatable {
     /// A longer pause than this starts another sleep.
     static let pause: TimeInterval = 2 * 3600
 
+    /// The start of the day it ended.
+    let day: Date
     let pieces: [Piece]
-    /// Asleep today, or since last evening, apart from this sleep.
+    /// Other sleep that ended the same day.
     let other: TimeInterval
 
     var start: Date { pieces[0].start }
@@ -83,25 +85,53 @@ struct SleepNight: Equatable {
         pieces.filter { $0.stage == stage }.reduce(0) { $0 + $1.duration }
     }
 
-    /// From six in the evening of the day before.
-    static func window(now: Date, calendar: Calendar) -> DateInterval {
-        let day = calendar.startOfDay(for: now)
-        return DateInterval(start: calendar.date(byAdding: .hour, value: -6, to: day) ?? day, end: now)
-    }
-
     /// Nil when no sleep ended today.
     init?(_ spans: [SleepSpan], nonce: UInt32, now: Date, calendar: Calendar) {
-        let window = Self.window(now: now, calendar: calendar), day = calendar.startOfDay(for: now)
+        let today = calendar.startOfDay(for: now)
+        guard let night = Self.nights(spans, nonce: nonce, now: now, calendar: calendar).last(where: { $0.day == today }) else { return nil }
+        self = night
+    }
+
+    /// The night of each day that has one, from the oldest. A sleep belongs to the day it ends.
+    static func nights(_ spans: [SleepSpan], nonce: UInt32, now: Date, calendar: Calendar) -> [SleepNight] {
         var seen = Set<String>()
         let own = spans.filter {
-            $0.start < $0.end && $0.end > window.start && $0.start < window.end
+            $0.start < $0.end && $0.start < now
                 && HistorySummary.matches($0.syncID, nonce: nonce, metric: .sleep) && seen.insert($0.syncID).inserted
-        }.sorted { ($0.stage.rank, $0.start) < ($1.stage.rank, $1.start) }
+        }.sorted { $0.start < $1.start }
 
-        var flat: [Piece] = []
+        var groups: [[SleepSpan]] = [], until = Date.distantPast
         for span in own {
-            let end = min(span.end, window.end)
-            var cursor = max(span.start, window.start), free: [Piece] = []
+            if groups.isEmpty || span.start.timeIntervalSince(until) >= pause { groups.append([span]) } else { groups[groups.count - 1].append(span) }
+            until = max(until, span.end)
+        }
+
+        var days: [Date: [[Piece]]] = [:]
+        for sleep in groups.map({ flat($0, until: now) }) {
+            // Lying awake before and after is not part of the sleep
+            guard let first = sleep.firstIndex(where: { $0.stage != .awake }),
+                  let last = sleep.lastIndex(where: { $0.stage != .awake }) else { continue }
+            // One that ends right at midnight is of the day before
+            days[calendar.startOfDay(for: sleep[last].end.addingTimeInterval(-1)), default: []].append(Array(sleep[first...last]))
+        }
+        return days.compactMap { day, sleeps in
+            guard let longest = sleeps.max(by: { asleep($0) < asleep($1) }) else { return nil }
+            return SleepNight(day: day, pieces: longest, other: sleeps.reduce(0) { $0 + asleep($1) } - asleep(longest))
+        }.sorted { $0.day < $1.day }
+    }
+
+    private init(day: Date, pieces: [Piece], other: TimeInterval) {
+        self.day = day
+        self.pieces = pieces
+        self.other = other
+    }
+
+    /// The spans without overlaps: a measured stage first, then plain sleep, then awake.
+    private static func flat(_ spans: [SleepSpan], until now: Date) -> [Piece] {
+        var flat: [Piece] = []
+        for span in spans.sorted(by: { ($0.stage.rank, $0.start) < ($1.stage.rank, $1.start) }) {
+            let end = min(span.end, now)
+            var cursor = span.start, free: [Piece] = []
             for taken in flat where taken.end > cursor && taken.start < end {
                 if taken.start > cursor { free.append(Piece(stage: span.stage, start: cursor, end: taken.start)) }
                 cursor = max(cursor, taken.end)
@@ -109,24 +139,7 @@ struct SleepNight: Equatable {
             if cursor < end { free.append(Piece(stage: span.stage, start: cursor, end: end)) }
             flat = (flat + free).sorted { $0.start < $1.start }
         }
-
-        var sleeps: [[Piece]] = []
-        for piece in flat {
-            if let last = sleeps.last?.last, piece.start.timeIntervalSince(last.end) < Self.pause {
-                sleeps[sleeps.count - 1].append(piece)
-            } else {
-                sleeps.append([piece])
-            }
-        }
-        // Lying awake before and after is not part of the sleep
-        let real = sleeps.compactMap { sleep -> [Piece]? in
-            guard let first = sleep.firstIndex(where: { $0.stage != .awake }),
-                  let last = sleep.lastIndex(where: { $0.stage != .awake }), sleep[last].end > day else { return nil }
-            return Array(sleep[first...last])
-        }
-        guard let longest = real.max(by: { Self.asleep($0) < Self.asleep($1) }) else { return nil }
-        pieces = longest
-        other = real.reduce(0) { $0 + Self.asleep($1) } - Self.asleep(longest)
+        return flat
     }
 
     private static func asleep(_ pieces: [Piece]) -> TimeInterval {

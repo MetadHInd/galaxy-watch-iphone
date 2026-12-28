@@ -142,8 +142,10 @@ struct HistorySnapshot {
     let today: [HistoryMetric: Double]
     let trends: [HistoryMetric: [HistoryBucket]]
     let latestHeartRate: HistorySample?
-    let night: SleepNight?
-    var nightPulse: SleepNight.Pulse?
+    /// The day the figures of today belong to.
+    let day: Date
+    /// From the oldest; a day without sleep is not here.
+    let nights: [SleepNight]
     let pulse: HeartLine?
     let workouts: [HistoryWorkout]
     let unavailable: Set<HistoryMetric>
@@ -168,10 +170,11 @@ struct HistorySnapshot {
                 today[metric] = last.value
             }
         }
-        let night = SleepNight(result.stages, nonce: nonce, now: now, calendar: calendar)
         return HistorySnapshot(range: range, interval: interval, today: today, trends: trends,
                                latestHeartRate: result.samples.first { $0.metric == .heartRate },
-                               night: night, nightPulse: night?.pulse(result.pulse, nonce: nonce),
+                               day: day.start,
+                               nights: SleepNight.nights(result.stages, nonce: nonce, now: now, calendar: calendar)
+                                .filter { $0.day >= interval.start },
                                pulse: HeartLine(result.pulse, nonce: nonce, interval: DateInterval(
                                 start: now.addingTimeInterval(-HealthHistoryReader.heartRateLookback), end: now)),
                                workouts: result.workouts, unavailable: result.unavailable)

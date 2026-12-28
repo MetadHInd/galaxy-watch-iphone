@@ -425,12 +425,29 @@ struct HeartCard: View {
 
 struct SleepCard: View {
     let data: HistorySnapshot
+    let nonce: UInt32
+    let reader: HealthHistoryReader
+    /// The night being looked at. Nil is the last one.
+    @State private var chosen: Date?
+    @State private var pulse: SleepNight.Pulse?
     @ScaledMetric(relativeTo: .subheadline) private var column = 130.0
+
+    init(data: HistorySnapshot, nonce: UInt32, reader: HealthHistoryReader = HealthHistoryReader()) {
+        self.data = data
+        self.nonce = nonce
+        self.reader = reader
+    }
+
+    /// Today always, so a night that has not arrived shows too.
+    private var days: [Date] { data.nights.map(\.day).filter { $0 != data.day } + [data.day] }
+    private var index: Int { chosen.flatMap(days.firstIndex) ?? days.count - 1 }
+    private var night: SleepNight? { data.nights.first { $0.day == days[index] } }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            CardTitle(text: "Last night", image: HistoryMetric.sleep.image, hue: .violet)
-            if let night = data.night {
+            CardTitle(text: index == days.count - 1 ? "Last night" : "Earlier night", image: HistoryMetric.sleep.image, hue: .violet)
+            if days.count > 1 { choice }
+            if let night {
                 Text(hours(night.asleep)).font(.system(.largeTitle, design: .rounded).bold().monospacedDigit())
                     .accessibilityLabel("Asleep for \(hours(night.asleep))")
                 Text("Asleep from \(time(night.start)) to \(time(night.end))").font(.subheadline).foregroundStyle(Color.quiet)
@@ -447,7 +464,7 @@ struct SleepCard: View {
                     }
                 }
                 Text(night.wakes == 0 ? "No wake-ups measured" : night.wakes == 1 ? "Woke up once" : "Woke up \(night.wakes) times" as LocalizedStringKey).font(.subheadline)
-                if let pulse = data.nightPulse {
+                if let pulse {
                     let beats = HistoryMetric.heartRate
                     Text("Heart rate asleep: \(beats.format(pulse.average)) on average, \(beats.format(pulse.low)) at the lowest").font(.subheadline)
                 }
@@ -464,6 +481,34 @@ struct SleepCard: View {
             }
         }
         .homeCard()
+        .sensoryFeedback(.selection, trigger: chosen)
+        .task(id: night) {
+            pulse = nil
+            guard let night else { return }
+            let read = try? await reader.pulse(of: night, nonce: nonce)
+            if !Task.isCancelled { pulse = read }
+        }
+    }
+
+    /// The day you woke up, with arrows to the nights around it.
+    private var choice: some View {
+        HStack {
+            arrow("chevron.left", "Previous night", to: index - 1)
+            Text(days[index].formatted(.dateTime.weekday(.wide).day().month(.wide)))
+                .font(.subheadline.bold()).multilineTextAlignment(.center).frame(maxWidth: .infinity)
+            arrow("chevron.right", "Next night", to: index + 1)
+        }
+    }
+
+    private func arrow(_ image: String, _ name: LocalizedStringKey, to other: Int) -> some View {
+        Button { chosen = days[other] } label: {
+            Image(systemName: image).font(.headline).foregroundStyle(Hue.violet.accent).frame(width: 44, height: 44)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .disabled(!days.indices.contains(other))
+        .opacity(days.indices.contains(other) ? 1 : 0.3)
+        .accessibilityLabel(name)
     }
 
     /// The night from left to right: the deeper the sleep, the taller the paint.
