@@ -1,0 +1,61 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>WearBridgeWidgetGroup</key>
+	<string>group.$(WEARBRIDGE_BUNDLE_ID)</string>
+	<key>CFBundleDevelopmentRegion</key>
+	<string>$(DEVELOPMENT_LANGUAGE)</string>
+	<key>CFBundleDisplayName</key>
+	<string>WearBridge</string>
+	<key>CFBundleExecutable</key>
+	<string>$(EXECUTABLE_NAME)</string>
+	<key>CFBundleIdentifier</key>
+	<string>$(PRODUCT_BUNDLE_IDENTIFIER)</string>
+	<key>CFBundleInfoDictionaryVersion</key>
+	<string>6.0</string>
+	<key>CFBundleName</key>
+	<string>$(PRODUCT_NAME)</string>
+	<key>CFBundlePackageType</key>
+	<string>APPL</string>
+	<key>CFBundleShortVersionString</key>
+	<string>$(MARKETING_VERSION)</string>
+	<key>CFBundleURLTypes</key>
+	<array>
+		<dict>
+			<key>CFBundleURLSchemes</key>
+			<array>
+				<string>wearbridge</string>
+			</array>
+		</dict>
+	</array>
+	<key>CFBundleVersion</key>
+	<string>$(CURRENT_PROJECT_VERSION)</string>
+	<key>LSRequiresIPhoneOS</key>
+	<true/>
+	<key>NSBluetoothAlwaysUsageDescription</key>
+	<string>WearBridge needs Bluetooth to connect to your watch and forward notifications.</string>
+	<key>NSBluetoothPeripheralUsageDescription</key>
+	<string>WearBridge needs Bluetooth to be discoverable by your watch.</string>
+	<key>NSCameraUsageDescription</key>
+	<string>Capture photos and optional silent videos with your paired watch while the WearBridge camera preview is visible.</string>
+	<key>NSHealthShareUsageDescription</key>
+	<string>WearBridge shows activity trends, heart rate, sleep, workouts and routes it saved in Apple Health for your selected watch.</string>
+	<key>NSHealthUpdateUsageDescription</key>
+	<string>WearBridge saves heart rate, steps, flights climbed, distance, sleep, workouts and available workout routes from your watch to Apple Health.</string>
+	<key>NSPhotoLibraryAddUsageDescription</key>
+	<string>Save photos and silent videos taken with the WearBridge camera to Photos.</string>
+	<key>NSSupportsLiveActivities</key>
+	<true/>
+	<key>UIBackgroundModes</key>
+	<array>
+		<string>bluetooth-peripheral</string>
+	</array>
+	<key>UILaunchScreen</key>
+	<dict/>
+	<key>UISupportedInterfaceOrientations</key>
+	<array>
+		<string>UIInterfaceOrientationPortrait</string>
+	</array>
+</dict>
+</plist>

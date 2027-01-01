@@ -1,0 +1,94 @@
+name: AncsBridge
+options:
+  bundleIdPrefix: com.wearos
+  deploymentTarget:
+    iOS: "26.0"
+
+settings:
+  base:
+    MARKETING_VERSION: "2.1.0"
+    CURRENT_PROJECT_VERSION: "4"
+
+targets:
+  AncsBridge:
+    type: application
+    platform: iOS
+    configFiles:
+      Debug: Config/Shared.xcconfig
+      Release: Config/Shared.xcconfig
+    sources:
+      - AncsBridge
+    dependencies:
+      - target: WatchStatus
+        embed: true
+    capabilities:
+      healthkit: true
+    info:
+      path: AncsBridge/Info-Generated.plist
+      properties:
+        CFBundleDisplayName: "WearBridge"
+        WearBridgeWidgetGroup: group.$(WEARBRIDGE_BUNDLE_ID)
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        LSRequiresIPhoneOS: true
+        NSSupportsLiveActivities: true
+        CFBundleURLTypes:
+          - CFBundleURLSchemes: [wearbridge]
+        NSCameraUsageDescription: Capture photos and optional silent videos with your paired watch while the WearBridge camera preview is visible.
+        NSPhotoLibraryAddUsageDescription: Save photos and silent videos taken with the WearBridge camera to Photos.
+        NSBluetoothAlwaysUsageDescription: "WearBridge needs Bluetooth to connect to your watch and forward notifications."
+        NSBluetoothPeripheralUsageDescription: "WearBridge needs Bluetooth to be discoverable by your watch."
+        NSHealthShareUsageDescription: "WearBridge shows activity trends, heart rate, sleep, workouts and routes it saved in Apple Health for your selected watch."
+        NSHealthUpdateUsageDescription: "WearBridge saves heart rate, steps, flights climbed, distance, sleep, workouts and available workout routes from your watch to Apple Health."
+        UIBackgroundModes:
+          - bluetooth-peripheral
+        UILaunchScreen: {}
+        UISupportedInterfaceOrientations:
+          - UIInterfaceOrientationPortrait
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: $(WEARBRIDGE_BUNDLE_ID)
+        SWIFT_VERSION: "5.9"
+        TARGETED_DEVICE_FAMILY: "1"
+        CODE_SIGN_ENTITLEMENTS: AncsBridge/AncsBridge.entitlements
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        ASSETCATALOG_COMPILER_INCLUDE_ALL_APPICON_ASSETS: "YES"
+      configs:
+        Debug:
+          CODE_SIGN_IDENTITY: "Apple Development"
+          CODE_SIGN_STYLE: Automatic
+        Release:
+          CODE_SIGN_IDENTITY: "Apple Development"
+          CODE_SIGN_STYLE: Automatic
+
+  WatchStatus:
+    type: app-extension
+    platform: iOS
+    configFiles:
+      Debug: Config/Shared.xcconfig
+      Release: Config/Shared.xcconfig
+    sources:
+      - WatchStatus/WatchStatusWidget.swift
+      - AncsBridge/Model/WatchStatusAttributes.swift
+      - AncsBridge/Model/BridgeIntents.swift
+    settings:
+      base:
+        INFOPLIST_FILE: WatchStatus/Info.plist
+        CODE_SIGN_ENTITLEMENTS: WatchStatus/WatchStatus.entitlements
+        PRODUCT_BUNDLE_IDENTIFIER: $(WEARBRIDGE_BUNDLE_ID).status
+        CODE_SIGN_STYLE: Automatic
+        SWIFT_VERSION: "5.9"
+        TARGETED_DEVICE_FAMILY: "1"
+        SKIP_INSTALL: YES
+        APPLICATION_EXTENSION_API_ONLY: YES
+
+  AncsBridgeTests:
+    type: bundle.unit-test
+    platform: iOS
+    sources:
+      - AncsBridgeTests
+    dependencies:
+      - target: AncsBridge
+    settings:
+      base:
+        GENERATE_INFOPLIST_FILE: YES
