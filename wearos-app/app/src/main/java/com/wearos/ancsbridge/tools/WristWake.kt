@@ -30,7 +30,7 @@ internal class WristWake(private val watch: Watch) {
     }
 }
 
-/** Needs WRITE_SECURE_SETTINGS, granted once from the Mac (scripts/instalar-reloj.sh). Without it nothing changes. */
+/** Needs WRITE_SECURE_SETTINGS, granted once from the Mac (scripts/install-watch.sh). Without it nothing changes. */
 internal class WristSetting(private val context: Context) : WristWake.Watch {
     private val notes = context.getSharedPreferences("guide", Context.MODE_PRIVATE)
 

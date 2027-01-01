@@ -81,7 +81,7 @@ cp ios-app/Config/Local.xcconfig.example ios-app/Config/Local.xcconfig   # your 
 **iPhone**, connected by cable and unlocked:
 
 ```bash
-bash scripts/instalar-iphone.sh
+bash scripts/install-iphone.sh
 ```
 
 **Watch**, with *Developer options → Wireless debugging* on:
@@ -89,7 +89,7 @@ bash scripts/instalar-iphone.sh
 ```bash
 adb pair WATCH_IP:PAIRING_PORT
 adb connect WATCH_IP:CONNECTION_PORT
-bash scripts/instalar-reloj.sh
+bash scripts/install-watch.sh
 ```
 
 Both scripts install the optimized build and keep your data. Then open WearBridge on both devices, pair from the watch, and compare the code shown on each screen. Turn wireless debugging off when you finish.

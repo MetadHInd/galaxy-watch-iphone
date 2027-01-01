@@ -18,7 +18,7 @@
     <string name="bluetooth_required">Bluetooth is required</string>
     <string name="notification_action_positive">Accept</string>
     <string name="notification_action_negative">Dismiss</string>
-    <!-- Textos de las pantallas. Generado una vez; desde ahora se edita aquí. -->
+    <!-- Screen texts. Generated once; edited here from now on. -->
     <string name="pair_looking">Looking for WearBridge app…</string>
     <string name="pair_not_found">WearBridge app not found.\nOpen it on your iPhone.</string>
     <string name="pair_found">Found iPhone! Connecting…</string>

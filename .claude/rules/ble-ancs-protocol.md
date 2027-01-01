@@ -63,7 +63,7 @@ Current channels: `service` (LOW), `incoming_call`, `messages`, `email`, `social
 
 Wear OS can act as a Bluetooth hands-free device for the iPhone. Answered through `TelecomManager.acceptRingingCall()` the audio goes to the watch; answered through ANCS it stays on the iPhone. `CallAnswering` picks the first when `isInManagedCall` is true (not `isInCall`, which counts this app's own ringing connection) and ends the self-managed connection before answering. Cellular calls only: WhatsApp calls never reach the hands-free link.
 
-The link is open only while a call rings, is dialled or lasts: `CallChannel` decides (pure), `HandsFreeChannel` asks the hidden `BluetoothHeadsetClient.connect/disconnect`. The watch must allow both once through `hidden_api_blacklist_exemptions` (`scripts/instalar-reloj.sh`); otherwise calls stay on the iPhone. Answering on the watch works with a real call, and the exemption survives a reboot (Watch 4, 2026-12-26). Dialling from the watch is not yet tried.
+The link is open only while a call rings, is dialled or lasts: `CallChannel` decides (pure), `HandsFreeChannel` asks the hidden `BluetoothHeadsetClient.connect/disconnect`. The watch must allow both once through `hidden_api_blacklist_exemptions` (`scripts/install-watch.sh`); otherwise calls stay on the iPhone. Answering on the watch works with a real call, and the exemption survives a reboot (Watch 4, 2026-12-26). Dialling from the watch is not yet tried.
 
 ## Call State Dismissal (Three Layers)
 

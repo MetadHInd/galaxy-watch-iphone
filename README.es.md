@@ -39,10 +39,10 @@ Necesitas un reloj con Wear OS 4 o posterior ya configurado, un iPhone con iOS 2
 git clone https://github.com/MetadHInd/galaxy-watch-iphone.git
 cd galaxy-watch-iphone
 cp ios-app/Config/Local.xcconfig.example ios-app/Config/Local.xcconfig   # tu equipo y tu bundle ID
-bash scripts/instalar-iphone.sh      # iPhone por cable y desbloqueado
+bash scripts/install-iphone.sh      # iPhone por cable y desbloqueado
 adb pair IP:PUERTO_DE_EMPAREJAR      # reloj con la depuración inalámbrica activa
 adb connect IP:PUERTO
-bash scripts/instalar-reloj.sh
+bash scripts/install-watch.sh
 ```
 
 El guion del reloj permite dos funciones ocultas de Android para las llamadas y un permiso amplio de ajustes. Qué hacen y cómo deshacerlos está en [Calls on the watch](README.md#calls-on-the-watch).
