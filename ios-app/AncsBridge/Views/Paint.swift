@@ -119,25 +119,40 @@ enum Wash {
     /// The second color, where it is strongest.
     static func second(dark: Bool) -> Double { dark ? 0.12 : 0.3 }
 
-    static func channels(_ rgb: UInt32) -> [Double] { [16, 8, 0].map { Double(rgb >> UInt32($0) & 0xFF) / 255 } }
+    static func channels(_ rgb: UInt32) -> [Double] {
+        let shifts: [UInt32] = [16, 8, 0]
+        return shifts.map { (shift: UInt32) -> Double in
+            let channel: UInt32 = (rgb >> shift) & 0xFF
+            return Double(channel) / 255
+        }
+    }
 
     /// Where all the washes and the second color meet over the page: multiply on white, screen on dark.
     static func deepest(_ rgb: UInt32, dark: Bool) -> [Double] {
         func add(_ paint: UInt32, _ part: Double, over ground: [Double]) -> [Double] {
-            zip(ground, channels(paint)).map { color, pigment in
-                color + ((dark ? color + pigment - color * pigment : color * pigment) - color) * part
+            zip(ground, channels(paint)).map { (color: Double, pigment: Double) -> Double in
+                let product: Double = color * pigment
+                let meeting: Double = dark ? color + pigment - product : product
+                return color + (meeting - color) * part
             }
         }
-        let first = (0..<(Blot.washes + 1)).reduce(channels(Palette.page.hex(dark: dark))) { ground, _ in add(rgb, strength(dark: dark), over: ground) }
+        var first: [Double] = channels(Palette.page.hex(dark: dark))
+        for _ in 0...Blot.washes { first = add(rgb, strength(dark: dark), over: first) }
         return add(Hue.companion(of: rgb), second(dark: dark), over: first)
     }
 
-    static func mix(_ ground: [Double], _ paint: [Double], _ part: Double) -> [Double] { zip(ground, paint).map { $0 + ($1 - $0) * part } }
+    static func mix(_ ground: [Double], _ paint: [Double], _ part: Double) -> [Double] {
+        zip(ground, paint).map { (from: Double, to: Double) -> Double in from + (to - from) * part }
+    }
 
     static func contrast(_ a: [Double], _ b: [Double]) -> Double {
         func light(_ color: [Double]) -> Double {
-            let linear = color.map { $0 <= 0.04045 ? $0 / 12.92 : pow(($0 + 0.055) / 1.055, 2.4) }
-            return 0.2126 * linear[0] + 0.7152 * linear[1] + 0.0722 * linear[2]
+            let linear: [Double] = color.map { (value: Double) -> Double in
+                if value <= 0.04045 { return value / 12.92 }
+                return pow((value + 0.055) / 1.055, 2.4)
+            }
+            let red: Double = 0.2126 * linear[0], green: Double = 0.7152 * linear[1], blue: Double = 0.0722 * linear[2]
+            return red + green + blue
         }
         let (first, second) = (light(a), light(b))
         return (max(first, second) + 0.05) / (min(first, second) + 0.05)

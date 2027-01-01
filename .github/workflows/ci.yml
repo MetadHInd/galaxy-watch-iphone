@@ -80,9 +80,12 @@ jobs:
           set -euo pipefail
           SIM=$(xcrun simctl list devices available -j \
             | python3 -c 'import json,sys; d=json.load(sys.stdin)["devices"]; print(next(x["udid"] for r,l in sorted(d.items(), reverse=True) if "iOS" in r for x in l if x["name"].startswith("iPhone")))')
+          # Keeps compiling after an error, so that one run shows every problem.
           xcodebuild test -project AncsBridge.xcodeproj -scheme AncsBridge \
             -destination "platform=iOS Simulator,id=$SIM" \
-            -derivedDataPath "$RUNNER_TEMP/dd-sim" CODE_SIGNING_ALLOWED=NO
+            -derivedDataPath "$RUNNER_TEMP/dd-sim" CODE_SIGNING_ALLOWED=NO \
+            -IDEBuildingContinueBuildingAfterErrors=YES \
+            OTHER_SWIFT_FLAGS='$(inherited) -continue-building-after-errors'
 
       - name: Unsigned device build
         run: |
