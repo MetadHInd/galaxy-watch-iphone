@@ -2,11 +2,11 @@
 
 Uso personal, sin tiendas ni TestFlight. Objetivo: notificaciones, avisos de llamada, música y datos de salud en Apple Health.
 
-Base: https://github.com/jjspscl/WearBridge (MIT, conservar atribución), desde el commit `eee6fb7`. El remoto se llama `upstream` y tiene el push desactivado.
+Base: https://github.com/jjspscl/WearBridge (MIT, conservar atribución), desde el commit `eee6fb7`. Su remoto se llama `upstream` y tiene el push desactivado. El nuestro es `origin`, **público**: https://github.com/MetadHInd/galaxy-watch-iphone.
 
-**Empieza siempre por `docs/personal/resumen-maestro.md`:** es la guía del proyecto (qué hace, cómo funciona, qué está comprobado, qué falta y en qué orden). Al cambiar algo que diga ese resumen, actualízalo en el mismo cambio.
+**Empieza siempre por `docs/personal/resumen-maestro.md`:** es la guía del proyecto (qué hace, cómo funciona, qué está comprobado, qué falta y en qué orden). Al cambiar algo que diga ese resumen, actualízalo en el mismo cambio. Esa carpeta es personal: está solo en la Mac y Git la ignora.
 
-Después, según la tarea: `README.md`, `HANDOFF.md`, `docs/health/health-ble-protocol.md`, `docs/companion-protocol.md` y las notas técnicas de `.claude/CLAUDE.md` y `.claude/rules/`. Si `README.md` y `HANDOFF.md` se contradicen sobre pruebas en físico, manda `HANDOFF.md`.
+Después, según la tarea: `docs/manual.md`, `HANDOFF.md`, `docs/health/health-ble-protocol.md`, `docs/companion-protocol.md` y las notas técnicas de `.claude/CLAUDE.md` y `.claude/rules/`. Si `docs/manual.md` y `HANDOFF.md` se contradicen sobre pruebas en físico, manda `HANDOFF.md`.
 
 ## Estructura
 - `wearos-app/`: Kotlin + Compose, minSdk 33, compileSdk 36, JDK 17.
@@ -35,7 +35,7 @@ ECG, presión arterial, cambiar el firmware, root. (El audio de llamadas y respo
 2. Código nuevo en arquitectura hexagonal: dominio sin dependencias de Android, BLE ni HealthKit. Migra lo existente solo cuando toque modificarlo.
 3. TDD en parsers y lógica de sincronización.
 4. Seguridad: sin permiso INTERNET (revisa también el manifest fusionado), enlace BLE cifrado, sin contenido de notificaciones en logs ni en disco, valida longitudes de todo paquete BLE.
-5. No subas `Local.xcconfig`, Team ID ni llaves al repo.
+5. No subas `Local.xcconfig`, Team ID, llaves ni datos personales al repo: nombres, lugares, rutas o mediciones reales.
 6. En la cuenta de Apple, no revoques certificados ni toques otras apps o perfiles. Usa un bundle ID nuevo.
 7. Pregunta antes de hacer push o borrar algo. Instalar software está autorizado por el usuario.
 8. No des nada por funcional sin una prueba en el dispositivo. Distingue "compila" de "verificado".

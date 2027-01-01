@@ -78,3 +78,6 @@ Package.resolved
 *.tmp
 *.bak
 *.orig
+
+# Personal notes and device diary: local only
+/docs/personal/

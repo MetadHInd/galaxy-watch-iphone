@@ -18,7 +18,7 @@ import kotlinx.coroutines.delay
  * carries a call's sound; once it is open the watch's own phone system does the rest.
  *
  * Android has no public way to ask for it, so the two calls go by name, and the watch has to allow them once:
- * see docs/personal/guia-reloj.md. Without that the calls stay on the iPhone, as before.
+ * see "Calls on the watch" in README.md. Without that the calls stay on the iPhone, as before.
  */
 @SuppressLint("MissingPermission", "StaticFieldLeak")
 object HandsFreeChannel {

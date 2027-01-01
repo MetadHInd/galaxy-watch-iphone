@@ -12,7 +12,7 @@ For roadmap, design, acceptance or OpenCode setup tasks, use the [project planni
 - Use analyst for diagnosis, explore for searches, kotlin and swift for production, tester for both suites, docs for documentation, reviewer for integrated review. Give reviewer a sanitized change summary and paths.
 - Limit active workers to four, including at most three writers. Assign each an objective, exclusive files, constraints and acceptance criteria. Workers never delegate. Continue independent work until reports arrive. Reuse sessions for corrections; lead takes over after two failed attempts.
 - Workers return status, changed paths, verification evidence and blockers in under 150 words where practical.
-- Lead alone runs `bash scripts/test-mac.sh` on macOS, one build pipeline at a time. On other hosts, run the available stages from the README. Report offline checks, native builds, simulator tests and physical-device results separately. Identify skipped checks.
+- Lead alone runs `bash scripts/test-mac.sh` on macOS, one build pipeline at a time. On other hosts, run the available stages from `docs/manual.md`. Report offline checks, native builds, simulator tests and physical-device results separately. Identify skipped checks.
 
 ## Invariants
 
