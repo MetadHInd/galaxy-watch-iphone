@@ -50,7 +50,14 @@ enum ContactBook {
         let bytes = Array(image ?? Data())
         guard size > 0, !bytes.isEmpty, bytes.count <= size * most else { return [littleEndian(key) + [0, 0]] }
         let count = (bytes.count + size - 1) / size
-        return (0..<count).map { littleEndian(key) + [UInt8($0), UInt8(count)] + bytes[($0 * size)..<min(($0 + 1) * size, bytes.count)] }
+        return (0..<count).map { (index: Int) -> [UInt8] in
+            let part = bytes[(index * size)..<min((index + 1) * size, bytes.count)]
+            var piece: [UInt8] = littleEndian(key)
+            piece.append(UInt8(index))
+            piece.append(UInt8(count))
+            piece.append(contentsOf: part)
+            return piece
+        }
     }
 
     static func start(id: UInt32, data: Data) -> ToolFrame {

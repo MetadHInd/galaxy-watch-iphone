@@ -250,128 +250,144 @@ struct WatchManagementView: View {
     private var unusedDiscovered: Set<UUID> { manager.unusedDiscoveryIDs() }
     private var unusedTotal: Int { unusedDiscovered.count }
 
-    var body: some View {
-        PageList {
-            BannerSection(function: .watches)
-            Section {
-                if savedRows.isEmpty {
-                    Text("No saved watches. Pair a new watch to add one.").foregroundStyle(Color.quiet)
-                }
-                ForEach(savedRows) { row in
-                    DisclosureGroup {
-                        Button("Rename") { nickname = row.watch.nickname ?? ""; renaming = row.watch }
+    @ViewBuilder private var savedSection: some View {
+        Section {
+            if savedRows.isEmpty {
+                Text("No saved watches. Pair a new watch to add one.").foregroundStyle(Color.quiet)
+            }
+            ForEach(savedRows) { row in
+                DisclosureGroup {
+                    Button("Rename") { nickname = row.watch.nickname ?? ""; renaming = row.watch }
+                    if canUse(row.id, saved: true) {
+                        Button("Use this watch") {
+                            switching = Candidate(id: row.id, title: row.watch.title, code: nil)
+                        }
+                    }
+                    Button("Remove from WearBridge", role: .destructive) { removing = row.watch }
+                } label: { savedRowView(row) }
+                    .swipeActions(edge: .leading) {
                         if canUse(row.id, saved: true) {
-                            Button("Use this watch") {
-                                switching = Candidate(id: row.id, title: row.watch.title, code: nil)
+                            Button { switching = Candidate(id: row.id, title: row.watch.title, code: nil) } label: {
+                                Label("Use", systemImage: "checkmark.circle")
+                            }.tint(Color.action)
+                        }
+                    }
+                    .swipeActions(edge: .trailing, allowsFullSwipe: false) {
+                        Button(role: .destructive) { removing = row.watch } label: {
+                            Label("Remove", systemImage: "minus.circle")
+                        }
+                    }
+                    .contextMenu {
+                        if canUse(row.id, saved: true) {
+                            Button { switching = Candidate(id: row.id, title: row.watch.title, code: nil) } label: {
+                                Label("Use this watch", systemImage: "checkmark.circle")
                             }
                         }
-                        Button("Remove from WearBridge", role: .destructive) { removing = row.watch }
-                    } label: { savedRowView(row) }
-                        .swipeActions(edge: .leading) {
-                            if canUse(row.id, saved: true) {
-                                Button { switching = Candidate(id: row.id, title: row.watch.title, code: nil) } label: {
-                                    Label("Use", systemImage: "checkmark.circle")
-                                }.tint(Color.action)
+                        Button { nickname = row.watch.nickname ?? ""; renaming = row.watch } label: {
+                            Label("Rename", systemImage: "pencil")
+                        }
+                        Button(role: .destructive) { removing = row.watch } label: {
+                            Label("Remove from WearBridge", systemImage: "minus.circle")
+                        }
+                    }
+            }
+            if directory.selected == nil && !savedRows.isEmpty {
+                Text("No watch selected").foregroundStyle(Color.quiet)
+            }
+            if let notice = manager.watchNotice { Text(notice).foregroundStyle(Color.quiet) }
+            if removed {
+                Text("Removed locally. Cleanup on the watch is unconfirmed. Forget it in iPhone Bluetooth settings to end the system pairing.")
+                    .font(.footnote)
+            }
+        } header: { Text("Saved watches") } footer: {
+            Text("Only the selected watch can use companion features. After switching, disconnect and reconnect from the watch. Swipe or long-press for actions.")
+        }
+    }
+
+    @ViewBuilder private var nearbySection: some View {
+        if !nearbyUnsaved.isEmpty {
+            Section {
+                ForEach(nearbyUnsaved, id: \.self) { id in
+                    let code = manager.matchCodes[id]
+                    Button {
+                        switching = Candidate(id: id, title: "new watch", code: code)
+                    } label: {
+                        Label(code.map { "New watch · compare code \($0)" } ?? "New watch · waiting for code",
+                              systemImage: "applewatch.radiowaves.left.and.right")
+                    }
+                    .disabled(!canUse(id, saved: false))
+                }
+            } header: { Text("Nearby, not saved") } footer: {
+                Text("Open WearBridge on the watch and compare the code shown in Tools before using it.")
+            }
+        }
+    }
+
+    @ViewBuilder private var bluetoothSection: some View {
+        if !manager.discoveredWatches.isEmpty {
+            Section {
+                ForEach(manager.discoveredWatches) { found in
+                    Label {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(found.name.isEmpty ? "Unnamed device" : found.name)
+                            Text(found.isConnected ? "Connected to iPhone · not matched" : "Offline · not matched")
+                                .font(.caption).foregroundStyle(Color.quiet)
+                            if !found.isConnected, let last = manager.discoveryLastSeen(found.id) {
+                                Text("Last seen \(last, style: .date)").font(.caption)
                             }
                         }
-                        .swipeActions(edge: .trailing, allowsFullSwipe: false) {
-                            Button(role: .destructive) { removing = row.watch } label: {
-                                Label("Remove", systemImage: "minus.circle")
+                    } icon: { Image(systemName: "dot.radiowaves.left.and.right") }
+                        .swipeActions(edge: .trailing, allowsFullSwipe: !found.isConnected) {
+                            if !found.isConnected {
+                                Button(role: .destructive) { manager.forgetDiscovered([found.id]) } label: {
+                                    Label("Forget", systemImage: "trash")
+                                }
                             }
                         }
                         .contextMenu {
-                            if canUse(row.id, saved: true) {
-                                Button { switching = Candidate(id: row.id, title: row.watch.title, code: nil) } label: {
-                                    Label("Use this watch", systemImage: "checkmark.circle")
+                            if !found.isConnected {
+                                Button(role: .destructive) { manager.forgetDiscovered([found.id]) } label: {
+                                    Label("Forget offline device", systemImage: "trash")
                                 }
-                            }
-                            Button { nickname = row.watch.nickname ?? ""; renaming = row.watch } label: {
-                                Label("Rename", systemImage: "pencil")
-                            }
-                            Button(role: .destructive) { removing = row.watch } label: {
-                                Label("Remove from WearBridge", systemImage: "minus.circle")
                             }
                         }
                 }
-                if directory.selected == nil && !savedRows.isEmpty {
-                    Text("No watch selected").foregroundStyle(Color.quiet)
-                }
-                if let notice = manager.watchNotice { Text(notice).foregroundStyle(Color.quiet) }
-                if removed {
-                    Text("Removed locally. Cleanup on the watch is unconfirmed. Forget it in iPhone Bluetooth settings to end the system pairing.")
-                        .font(.footnote)
-                }
-            } header: { Text("Saved watches") } footer: {
-                Text("Only the selected watch can use companion features. After switching, disconnect and reconnect from the watch. Swipe or long-press for actions.")
+            } header: { Text("System Bluetooth") } footer: {
+                Text("Swipe left to forget an offline sighting. It can return on reconnect. Saved watches and Bluetooth pairing stay unchanged. To unpair, open Settings → Bluetooth → ⓘ → Forget This Device.")
             }
+        }
+    }
 
-            if !nearbyUnsaved.isEmpty {
-                Section {
-                    ForEach(nearbyUnsaved, id: \.self) { id in
-                        let code = manager.matchCodes[id]
-                        Button {
-                            switching = Candidate(id: id, title: "new watch", code: code)
-                        } label: {
-                            Label(code.map { "New watch · compare code \($0)" } ?? "New watch · waiting for code",
-                                  systemImage: "applewatch.radiowaves.left.and.right")
-                        }
-                        .disabled(!canUse(id, saved: false))
-                    }
-                } header: { Text("Nearby, not saved") } footer: {
-                    Text("Open WearBridge on the watch and compare the code shown in Tools before using it.")
+    @ViewBuilder private var cleanUpSection: some View {
+        if unusedTotal > 0 {
+            Section {
+                Button("Forget \(unusedTotal) unused watch\(unusedTotal == 1 ? "" : "es")", role: .destructive) {
+                    forgettingUnused = true
                 }
+            } header: { Text("Clean up") } footer: {
+                Text("Only Bluetooth sightings older than 30 days. Remove saved watches individually above.")
             }
+        }
+    }
 
-            if !manager.discoveredWatches.isEmpty {
-                Section {
-                    ForEach(manager.discoveredWatches) { found in
-                        Label {
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text(found.name.isEmpty ? "Unnamed device" : found.name)
-                                Text(found.isConnected ? "Connected to iPhone · not matched" : "Offline · not matched")
-                                    .font(.caption).foregroundStyle(Color.quiet)
-                                if !found.isConnected, let last = manager.discoveryLastSeen(found.id) {
-                                    Text("Last seen \(last, style: .date)").font(.caption)
-                                }
-                            }
-                        } icon: { Image(systemName: "dot.radiowaves.left.and.right") }
-                            .swipeActions(edge: .trailing, allowsFullSwipe: !found.isConnected) {
-                                if !found.isConnected {
-                                    Button(role: .destructive) { manager.forgetDiscovered([found.id]) } label: {
-                                        Label("Forget", systemImage: "trash")
-                                    }
-                                }
-                            }
-                            .contextMenu {
-                                if !found.isConnected {
-                                    Button(role: .destructive) { manager.forgetDiscovered([found.id]) } label: {
-                                        Label("Forget offline device", systemImage: "trash")
-                                    }
-                                }
-                            }
-                    }
-                } header: { Text("System Bluetooth") } footer: {
-                    Text("Swipe left to forget an offline sighting. It can return on reconnect. Saved watches and Bluetooth pairing stay unchanged. To unpair, open Settings → Bluetooth → ⓘ → Forget This Device.")
-                }
+    @ViewBuilder private var legacySection: some View {
+        if manager.settingsStore.hasUnassignedCaches {
+            Section {
+                Button("Clear unassigned data", role: .destructive) { clearLegacy = true }
+            } header: { Text("Legacy data") } footer: {
+                Text("Earlier versions stored some triggers and app lists without a watch identity. These stay separate until cleared. Recreate triggers after connecting your watch.")
             }
+        }
+    }
 
-            if unusedTotal > 0 {
-                Section {
-                    Button("Forget \(unusedTotal) unused watch\(unusedTotal == 1 ? "" : "es")", role: .destructive) {
-                        forgettingUnused = true
-                    }
-                } header: { Text("Clean up") } footer: {
-                    Text("Only Bluetooth sightings older than 30 days. Remove saved watches individually above.")
-                }
-            }
-
-            if manager.settingsStore.hasUnassignedCaches {
-                Section {
-                    Button("Clear unassigned data", role: .destructive) { clearLegacy = true }
-                } header: { Text("Legacy data") } footer: {
-                    Text("Earlier versions stored some triggers and app lists without a watch identity. These stay separate until cleared. Recreate triggers after connecting your watch.")
-                }
-            }
+    var body: some View {
+        PageList {
+            BannerSection(function: .watches)
+            savedSection
+            nearbySection
+            bluetoothSection
+            cleanUpSection
+            legacySection
         }
         .navigationTitle("Watches")
         .toolbar { Button("Add watch", systemImage: "plus") { adding = true } }
