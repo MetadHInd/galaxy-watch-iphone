@@ -103,7 +103,7 @@ dependencies {
     // health-services-client declares guava runtime-scope only; referencing
     // ListenableFuture return types (clearPassiveListenerCallbackAsync) needs it
     // on the compile classpath. Version matches the health-services POM.
-    implementation("com.google.guava:guava:32.0.1-android")
+    implementation("com.google.guava:guava:33.8.0-android")
 
     // Coroutines
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0")
