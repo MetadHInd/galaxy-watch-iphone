@@ -272,15 +272,21 @@ private struct SkyPainting: View {
             }
             // Clouds and far hills, each darker than the sky behind
             if ![.day, .night].contains(sky) {
-                for (index, spot) in [(0.05, 0.1, 190.0), (0.34, 0.05, 150), (0.95, 0.2, 230), (0.02, 0.33, 170)].enumerated() {
+                let spots: [(Double, Double, Double)] = [(0.05, 0.1, 190), (0.34, 0.05, 150), (0.95, 0.2, 230), (0.02, 0.33, 170)]
+                for (index, spot) in spots.enumerated() {
                     stain(UInt64(index) + 60, spot.2, width * spot.0, height * spot.1, .black, 0.022)
                 }
             }
-            for (index, line) in [(0.74, 0.05, 0.6), (0.83, 0.05, 2.9), (0.92, 0.04, 4.4)].enumerated() {
+            let lines: [(Double, Double, Double)] = [(0.74, 0.05, 0.6), (0.83, 0.05, 2.9), (0.92, 0.04, 4.4)]
+            for (index, line) in lines.enumerated() {
                 var hill = Path()
                 hill.move(to: CGPoint(x: 0, y: height))
                 for step in 0...48 {
-                    let part = Double(step) / 48, rise = sin(part * 5.2 + line.2) * 0.55 + sin(part * 11 + line.2 * 2.3) * 0.3 + sin(part * 23 + line.2 * 4) * 0.1
+                    let part: Double = Double(step) / 48
+                    let wide: Double = sin(part * 5.2 + line.2) * 0.55
+                    let middle: Double = sin(part * 11 + line.2 * 2.3) * 0.3
+                    let small: Double = sin(part * 23 + line.2 * 4) * 0.1
+                    let rise: Double = wide + middle + small
                     hill.addLine(to: CGPoint(x: width * part, y: height * (line.0 - line.1 * rise)))
                 }
                 hill.addLine(to: CGPoint(x: width, y: height))

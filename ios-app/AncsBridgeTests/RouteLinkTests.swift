@@ -1,3 +1,4 @@
+import CoreLocation
 import UIKit
 import XCTest
 @testable import AncsBridge
@@ -106,7 +107,8 @@ final class RouteLinkTests: XCTestCase {
             let now = track.guide(at: track.coordinate(at: gone + 10))
             XCTAssertEqual(now.text, bend.text)
             XCTAssertEqual(now.toTurn, bend.metres - 10, accuracy: 2)
-            XCTAssertEqual(now.turn, bend.side < 0 ? .left : bend.side > 0 ? .right : .arrive)
+            let turn: Turn = bend.side < 0 ? .left : bend.side > 0 ? .right : .arrive
+            XCTAssertEqual(now.turn, turn)
             gone += bend.metres
         }
     }

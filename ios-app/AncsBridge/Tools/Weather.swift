@@ -257,16 +257,20 @@ enum OpenMeteo {
             // The past ones are only for the rain and the pressure
             guard hourly.time[index] + 3600 > answer.current.time,
                   let temperature = value(hourly.temperature_2m, index), let code = value(hourly.weather_code, index) else { return nil }
-            return .init(id: hourly.time[index], hour: (local(hourly.time[index]) / 3600) % 24, temperature: temperature, code: code,
-                         rain: value(hourly.precipitation_probability, index) ?? 0, isDay: value(hourly.is_day, index).map { $0 == 1 })
+            let time: Int = hourly.time[index], hour: Int = (local(time) / 3600) % 24
+            let rain: Int = value(hourly.precipitation_probability, index) ?? 0
+            let light: Int? = value(hourly.is_day, index)
+            let isDay: Bool? = light.map { (flag: Int) -> Bool in flag == 1 }
+            return Weather.Hour(id: time, hour: hour, temperature: temperature, code: code, rain: rain, isDay: isDay)
         }
         let days = daily.time.indices.compactMap { index -> Weather.Day? in
             guard let high = value(daily.temperature_2m_max, index), let low = value(daily.temperature_2m_min, index),
                   let code = value(daily.weather_code, index) else { return nil }
             // 1 January 1970 was a Thursday
-            return .init(id: daily.time[index], weekday: (local(daily.time[index]) / 86_400 + 3) % 7 + 1, high: high, low: low, code: code,
-                         rain: value(daily.precipitation_probability_max, index) ?? 0,
-                         sunrise: value(daily.sunrise, index), sunset: value(daily.sunset, index))
+            let time: Int = daily.time[index], weekday: Int = (local(time) / 86_400 + 3) % 7 + 1
+            let rain: Int = value(daily.precipitation_probability_max, index) ?? 0
+            let sunrise: Int? = value(daily.sunrise, index), sunset: Int? = value(daily.sunset, index)
+            return Weather.Day(id: time, weekday: weekday, high: high, low: low, code: code, rain: rain, sunrise: sunrise, sunset: sunset)
         }
         let now = answer.current
         guard (-90...70).contains(now.temperature_2m), (400...1100).contains(now.surface_pressure) else { throw Unexpected() }

@@ -30,8 +30,12 @@ struct WatchShare: Equatable {
     func pieces(from offset: Int, linkLimit: Int) -> [[UInt8]] {
         let most = min(linkLimit, 512) - 11
         guard most > 0, (0..<data.count).contains(offset) else { return [] }
-        return stride(from: offset, to: min(data.count, offset + most * Self.window), by: most).map { at in
-            [number] + Self.bytes(UInt32(at)) + [UInt8](data[data.startIndex + at ..< data.startIndex + min(at + most, data.count)])
+        return stride(from: offset, to: min(data.count, offset + most * Self.window), by: most).map { (at: Int) -> [UInt8] in
+            let from: Data.Index = data.startIndex + at, to: Data.Index = data.startIndex + min(at + most, data.count)
+            var piece: [UInt8] = [number]
+            piece.append(contentsOf: Self.bytes(UInt32(at)))
+            piece.append(contentsOf: data[from..<to])
+            return piece
         }
     }
 
