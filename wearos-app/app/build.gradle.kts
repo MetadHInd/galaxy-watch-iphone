@@ -70,7 +70,7 @@ dependencies {
     implementation("androidx.wear.watchface:watchface-complications-data-source:1.2.1")
     implementation("com.google.android.gms:play-services-wearable:18.2.0")
     // Ongoing activity chip on the watch face for a call in progress
-    implementation("androidx.wear:wear-ongoing:1.0.0")
+    implementation("androidx.wear:wear-ongoing:1.1.1")
     implementation("androidx.wear:wear-input:1.1.0")
 
     // Compose for Wear OS
